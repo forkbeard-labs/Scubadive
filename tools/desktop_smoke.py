@@ -18,13 +18,19 @@ def target(app):
     button = QPushButton("Snorkeling")
     layout.addWidget(field)
     layout.addWidget(button)
-    button.clicked.connect(lambda: print("clicked", flush=True))
-    field.textChanged.connect(lambda text: print("typed", flush=True) if text == "Reef" else None)
+
+    def received(event):
+        print(event, flush=True)
+        QTimer.singleShot(500, app.quit)
+
+    button.clicked.connect(lambda: received("clicked"))
+    field.textChanged.connect(lambda text: received("typed") if text == "Reef" else None)
     window.setGeometry(70, 150, 360, 190)
     window.show()
     window.activateWindow()
     field.setFocus()
-    print(int(window.winId()), flush=True)
+    # A Windows venv can start Python through a redirector with a different PID.
+    print(int(window.winId()), os.getpid(), flush=True)
     QTimer.singleShot(25000, app.quit)
     return app.exec()
 
@@ -44,10 +50,10 @@ def exercise(panel, task, expected):
         if not panel.pending:
             raise RuntimeError(f"No proposal for {expected}. {panel.notice.text()}")
         frame, action = panel.pending
-        hwnd = int(bytes(child.readLine()).strip())
-        target_focus = (hwnd, child.processId()) if sys.platform == "win32" else hwnd
+        hwnd, pid = map(int, bytes(child.readLine()).split())
+        target_focus = (hwnd, pid) if sys.platform == "win32" else hwnd
         if frame.focus != target_focus:
-            raise RuntimeError("Test target did not get foreground focus")
+            raise RuntimeError(f"Expected focus {target_focus} for {expected}, got {frame.focus}")
         if expected == "clicked":
             x, y = frame.target(action)
             scale = QApplication.primaryScreen().devicePixelRatio()
@@ -64,8 +70,9 @@ def exercise(panel, task, expected):
             raise RuntimeError(f"Target did not receive {expected}. {panel.notice.text()}")
         print(f"Verified {expected} in the test window", flush=True)
     finally:
-        child.kill()
-        child.waitForFinished(3000)
+        if not child.waitForFinished(1200):
+            child.kill()
+            child.waitForFinished(3000)
         panel.cancel()
 
 
