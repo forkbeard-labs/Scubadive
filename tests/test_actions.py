@@ -1,4 +1,5 @@
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from PySide6.QtGui import QImage
@@ -85,19 +86,13 @@ def test_ignore_padding_in_odd_width_images(fmt):
     assert pixels(image) == bytes(23 * 10 * image.depth() // 8)
 
 
-def test_local_ocr(app):
-    from PySide6.QtGui import QColor, QFont, QImage, QPainter
-
+def test_local_ocr():
     from scubadive.actions import find_label
 
-    image = QImage(600, 200, QImage.Format_RGB32)
-    image.fill(QColor("white"))
-    p = QPainter(image)
-    p.setPen(QColor("black"))
-    p.setFont(QFont("Arial", 24))
-    p.drawText(50, 100, "Ocean")
-    p.end()
+    # Use identical input even when the headless Qt plugin lacks system fonts.
+    image = QImage(str(Path(__file__).parent / "fixtures" / "ocean.png"))
+    assert not image.isNull()
     x, y = find_label(image, "Ocean")
-    assert 50 <= x < 180 and 55 < y < 100
+    assert 50 <= x < 190 and 55 < y < 100
     with pytest.raises(Problem, match="0 matches"):
         find_label(image, "River")

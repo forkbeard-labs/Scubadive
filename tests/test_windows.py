@@ -1,4 +1,5 @@
 import ctypes
+import sys
 from unittest.mock import Mock
 
 import pytest
@@ -26,3 +27,26 @@ def test_blocked_input(monkeypatch):
     with pytest.raises(Problem, match="Windows blocked"):
         windows.send(Action("click", "Click", 5, 6), (10, 12))
     dll.user32.SetCursorPos.assert_called_once_with(10, 12)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows speech recognition only")
+def test_windows_dictation(tmp_path):
+    import subprocess
+
+    audio = tmp_path / "sample.wav"
+    synthesize = """
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+$voice.SetOutputToWaveFile('sample.wav')
+$voice.Speak('Hello world')
+$voice.Dispose()
+"""
+    subprocess.run(
+        ["powershell.exe", "-NonInteractive", "-NoProfile", "-Command", synthesize],
+        cwd=tmp_path,
+        timeout=30,
+        check=True,
+    )
+    text = windows.transcribe(audio.read_bytes())
+    assert "hello" in text.lower()
