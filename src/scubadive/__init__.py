@@ -1,0 +1,1 @@
+"""Scubadive desktop assistant."""
