@@ -1,0 +1,98 @@
+"""Live input test for an isolated worker. The target is a disposable Qt window."""
+
+import os
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QProcess, Qt, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QVBoxLayout, QWidget
+
+
+def target(app):
+    window = QWidget()
+    window.setWindowTitle("Scubadive test fixture")
+    window.setStyleSheet("font-size: 28px; background: white; color: black;")
+    layout = QVBoxLayout(window)
+    field = QLineEdit()
+    button = QPushButton("Snorkeling")
+    layout.addWidget(field)
+    layout.addWidget(button)
+    button.clicked.connect(lambda: print("clicked", flush=True))
+    field.textChanged.connect(lambda text: print("typed", flush=True) if text == "Reef" else None)
+    window.setGeometry(70, 150, 360, 190)
+    window.show()
+    window.activateWindow()
+    field.setFocus()
+    print(int(window.winId()), flush=True)
+    QTimer.singleShot(25000, app.quit)
+    return app.exec()
+
+
+def exercise(panel, task, expected):
+    # A fresh foreground target for each task keeps activation independent of prior input.
+    panel.select("control")
+    panel.edit.setText(task)
+    panel.go.click()
+    child = QProcess()
+    child.start(sys.executable, [str(Path(__file__).resolve()), "--target"])
+    try:
+        for _ in range(300):
+            QTest.qWait(50)
+            if panel.pending or panel.isVisible():
+                break
+        if not panel.pending:
+            raise RuntimeError(f"No proposal for {expected}. {panel.notice.text()}")
+        frame, action = panel.pending
+        hwnd = int(bytes(child.readLine()).strip())
+        target_focus = (hwnd, child.processId()) if sys.platform == "win32" else hwnd
+        if frame.focus != target_focus:
+            raise RuntimeError("Test target did not get foreground focus")
+        if expected == "clicked":
+            x, y = frame.target(action)
+            scale = QApplication.primaryScreen().devicePixelRatio()
+            if not (70 <= x / scale <= 430 and 245 <= y / scale <= 340):
+                raise RuntimeError("OCR location is outside the test button")
+        if child.canReadLine():
+            raise RuntimeError("Input arrived before approval")
+        QTest.mouseClick(panel.review.approve, Qt.LeftButton)
+        for _ in range(80):
+            QTest.qWait(50)
+            if panel.isVisible():
+                break
+        if bytes(child.readAllStandardOutput()).strip() != expected.encode():
+            raise RuntimeError(f"Target did not receive {expected}. {panel.notice.text()}")
+        print(f"Verified {expected} in the test window", flush=True)
+    finally:
+        child.kill()
+        child.waitForFinished(3000)
+        panel.cancel()
+
+
+def main():
+    if sys.argv[1:] == ["--target"]:
+        return target(QApplication([]))
+    if os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" and sys.argv[1:] != [
+        "--isolated-display"
+    ]:
+        raise SystemExit("Only run this test on a disposable, isolated display.")
+    from scubadive.app import Assistant
+    from scubadive.provider import Provider
+
+    app = QApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    panel = Assistant(Provider(""))
+    panel.show()
+    QTest.qWait(250)
+    exercise(panel, "Type Reef", "typed")
+    exercise(panel, "Click Snorkeling", "clicked")
+    panel.close()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as e:
+        if os.getenv("GITHUB_ACTIONS"):
+            print(f"::error::{type(e).__name__} - {e}", flush=True)
+        raise

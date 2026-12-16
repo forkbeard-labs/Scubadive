@@ -14,10 +14,8 @@ dependencies = [
     "PySide6-Addons>=6.9,<7",
     "httpx>=0.27,<1",
     "pynput>=1.8.1,<2",
-    "winrt-runtime>=4.2,<5 ; sys_platform == 'win32'",
-    "winrt-windows-globalization>=3.2 ; sys_platform == 'win32'",
-    "winrt-windows-graphics-imaging>=3.2 ; sys_platform == 'win32'",
-    "winrt-windows-media-ocr>=3.2 ; sys_platform == 'win32'",
+    "tesserocr>=2.13,<3",
+    "tessdata.fast-eng==1.0.0",
 ]
 
 [project.scripts]

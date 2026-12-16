@@ -4,8 +4,6 @@ import csv
 import io
 import json
 import re
-import subprocess
-import sys
 from dataclasses import dataclass
 
 KEYS = ("enter", "tab", "space", "backspace", "up", "down", "left", "right", "esc")
@@ -82,25 +80,23 @@ def validate(data, mode, width, height):
 
 def find_label(image, label):
     """Look for one unambiguous sequence of words on the same OCR line."""
-    if sys.platform == "win32":
-        from .windows import read_words
+    import tessdata
+    from PySide6.QtGui import QImage
+    from tesserocr import PSM, PyTessBaseAPI
 
-        return locate(read_words(image), label)
-    try:
-        result = subprocess.run(
-            ["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
-            input=image,
-            capture_output=True,
-            timeout=15,
-            check=True,
-        )
-    except (OSError, subprocess.SubprocessError) as e:
-        raise Problem("Label search needs Tesseract with English data on your PATH.") from e
-    return locate(tesseract_rows(result.stdout.decode("utf-8", errors="replace")), label)
+    gray = image.convertToFormat(QImage.Format_Grayscale8)
+    # Tesseract borrows this buffer until recognition has completed.
+    data = bytes(gray.constBits())
+    with PyTessBaseAPI(path=tessdata.data_path(), lang="eng", psm=PSM.SPARSE_TEXT) as api:
+        api.SetImageBytes(data, gray.width(), gray.height(), 1, gray.bytesPerLine())
+        return locate(tesseract_rows(api.GetTSVText(0)), label)
 
 
 def tesseract_rows(tsv):
-    for row in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
+    fields = "level page_num block_num par_num line_num word_num left top width height conf text"
+    for row in csv.DictReader(
+        io.StringIO(tsv), fieldnames=fields.split(), delimiter="\t", quoting=csv.QUOTE_NONE
+    ):
         if row["level"] != "5" or float(row["conf"]) < 45:
             continue
         key = row["block_num"], row["par_num"], row["line_num"]

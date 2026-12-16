@@ -1,6 +1,5 @@
 """Windows integration. Imported lazily so practice never needs desktop access."""
 
-import asyncio
 import ctypes
 import os
 import subprocess
@@ -8,7 +7,6 @@ from ctypes import wintypes
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractNativeEventFilter
-from PySide6.QtGui import QImage
 
 from .actions import Problem
 
@@ -126,45 +124,6 @@ def send(action, point):
     sent = user.SendInput(len(events), (Input * len(events))(*events), ctypes.sizeof(Input))
     if sent != len(events):
         raise Problem("Windows blocked some input. Check the target and avoid elevated apps.")
-
-
-def read_words(jpeg):
-    from winrt.runtime import ApartmentType, init_apartment, uninit_apartment
-    from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
-    from winrt.windows.media.ocr import OcrEngine
-
-    from .desktop import pixels
-
-    async def recognize():
-        engine = OcrEngine.try_create_from_user_profile_languages()
-        if engine is None:
-            raise Problem("Install OCR for a preferred language in Windows Settings.")
-        image = QImage.fromData(jpeg).convertToFormat(QImage.Format_Grayscale8)
-        bitmap = SoftwareBitmap.create_copy_from_buffer(
-            pixels(image), BitmapPixelFormat.GRAY8, image.width(), image.height()
-        )
-        result = await engine.recognize_async(bitmap)
-        rows = []
-        for i, line in enumerate(result.lines):
-            for word in line.words:
-                rect = word.bounding_rect
-                rows.append(
-                    (
-                        i,
-                        word.text,
-                        round(rect.x),
-                        round(rect.y),
-                        round(rect.width),
-                        round(rect.height),
-                    )
-                )
-        return rows
-
-    init_apartment(ApartmentType.MULTI_THREADED)
-    try:
-        return asyncio.run(recognize())
-    finally:
-        uninit_apartment()
 
 
 # Static script only. The recording is binary stdin and never part of a command.

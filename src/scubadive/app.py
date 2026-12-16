@@ -375,15 +375,17 @@ class Assistant(Panel):
         if mode == "control" and not self.guard:
             self.guard = desktop.Guard(lambda: self.takeover.emit(token))
         frame = desktop.capture(mode == "control")
-        args = (task, mode, frame.jpeg(), frame.image.width(), frame.image.height())
+        image = frame.image
         history = list(self.history)
         self.review.present(f"SCUBADIVE   /   {mode.upper()}", "Reading the screen…")
         self.set_panel()
 
         def plan():
             if self.provider.model:
-                return self.provider.plan(*args, history)
-            return local(*args)
+                return self.provider.plan(
+                    task, mode, frame.jpeg(), image.width(), image.height(), history
+                )
+            return local(task, mode, image, image.width(), image.height())
 
         self.background(plan, lambda action: self.propose(frame, action))
 

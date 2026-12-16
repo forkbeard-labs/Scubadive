@@ -19,7 +19,7 @@ No OpenAI application binaries, private interfaces, proprietary prompts, models,
 
 1. **Request.** The floating Qt composer accepts text or records a short WAV. Local Windows speech or an optional transcription endpoint returns editable text. Practice uses a deterministic in-app note task.
 2. **Observation.** After a countdown, the composer and review panel hide. Qt captures the primary display. The physical dimensions stay attached to the resized image for conversion back to desktop coordinates.
-3. **Planning.** Local label matching uses Windows.Media.Ocr or Tesseract on X11. The optional vision planner receives the task, completed steps and one current image. Both routes share a strict action validator in [actions.py](../src/scubadive/actions.py). Guide allows only a point or a final answer.
+3. **Planning.** Local label matching uses Tesseract with bundled English data on Windows and X11. The optional vision planner receives the task, completed steps and one current image. Both routes share a strict action validator in [actions.py](../src/scubadive/actions.py). Guide allows only a point or a final answer.
 4. **Review.** The panel shows the proposal and a preview. A ring also marks pointer targets on the desktop. The controller consumes a pending proposal once. Each timer and background result carries a task generation so cancelled work cannot authorize a later input.
 5. **Execution.** Control checks focus, display dimensions, approximate frame similarity and a crop around the target. On Windows it uses SetCursorPos and SendInput, with Unicode text encoded as UTF-16 units. A new model step gets a new observation. There is no shell tool, clipboard tool or unattended mode.
 

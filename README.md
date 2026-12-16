@@ -34,9 +34,9 @@ uv run --locked --python 3.12 python -m scubadive
 | Control | `Type Hello`, `Press Tab` | Send printable text or one key to the focused application. |
 | Control | `Scroll down`, `Scroll up` | Scroll three ticks over the center of the main display. |
 
-Keys are Enter, Tab, Space, Backspace, arrows and Esc. Local commands are literal and run one at a time. OCR matches whole words on one line and rejects ambiguous labels. For an absent or duplicate match, try a longer unique label. The primary screen is sampled at up to 1440 pixels on the long edge. Small or stylized text may be missed.
+Keys are Enter, Tab, Space, Backspace, arrows and Esc. Local commands are literal and run one at a time. The bundled English Tesseract engine matches whole words on one line and rejects ambiguous labels. For an absent or duplicate match, try a longer unique label. The primary screen is sampled at up to 1440 pixels on the long edge. Small or stylized text may be missed.
 
-**Mic** starts a recording. Press **Finish recording** or wait up to 15 seconds. Edit the transcript before starting. Windows uses the installed System.Speech dictation engine via Windows PowerShell 5.1. For recognition issues check microphone access for desktop apps, speech and OCR language features under Windows Settings, and the default input device. Typed commands work without speech. Install the [Microsoft Visual C++ x64 runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) if Qt reports missing runtime DLLs.
+**Mic** starts a recording. Press **Finish recording** or wait up to 15 seconds. Edit the transcript before starting. Windows uses the installed System.Speech dictation engine via Windows PowerShell 5.1. For recognition issues check microphone access for desktop apps, speech language features under Windows Settings, and the default input device. Typed commands work without speech. Install the [Microsoft Visual C++ x64 runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) if Qt reports missing runtime DLLs.
 
 ## Optional natural-language tasks
 
@@ -69,7 +69,7 @@ uv run --locked ruff format --check src tests
 uv build
 ```
 
-The test suite uses Qt offscreen and a loopback model fixture. The Windows OCR test requires a language pack. See [Windows verification](docs/windows.md) for interactive checks. The [CI workflow](.github/workflows/check.yml) targets Windows and Ubuntu. The Linux X11 adapter is experimental and needs Tesseract with English data, X11 libraries, a C compiler and Linux input headers. On Linux the mic requires a configured speech server. Wayland and macOS desktop control are unsupported.
+The test suite uses Qt offscreen and a loopback model fixture. A separate Windows CI check opens a disposable app and verifies a real click and text entry. See [Windows verification](docs/windows.md) for interactive checks. The [CI workflow](.github/workflows/check.yml) targets Windows and Ubuntu. The Linux X11 adapter is experimental and needs X11 libraries, a C compiler and Linux input headers. On Linux the mic requires a configured speech server. Wayland and macOS desktop control are unsupported.
 
 Contributions are welcome. Include a regression test for changes to input validation, approval, cancellation or coordinate mapping. Use synthetic screens and transcripts in bug reports.
 

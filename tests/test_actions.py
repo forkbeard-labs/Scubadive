@@ -83,3 +83,21 @@ def test_ignore_padding_in_odd_width_images(fmt):
     for i in range(1, image.height() + 1):
         image.bits()[stride * i - 1] = 255
     assert pixels(image) == bytes(23 * 10 * image.depth() // 8)
+
+
+def test_local_ocr(app):
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter
+
+    from scubadive.actions import find_label
+
+    image = QImage(600, 200, QImage.Format_RGB32)
+    image.fill(QColor("white"))
+    p = QPainter(image)
+    p.setPen(QColor("black"))
+    p.setFont(QFont("Arial", 24))
+    p.drawText(50, 100, "Ocean")
+    p.end()
+    x, y = find_label(image, "Ocean")
+    assert 50 <= x < 180 and 55 < y < 100
+    with pytest.raises(Problem, match="0 matches"):
+        find_label(image, "River")
