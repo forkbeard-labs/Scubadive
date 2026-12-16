@@ -71,3 +71,15 @@ def test_frame_coordinates_and_staleness():
     changed.fill(0xFFFFFF)
     with pytest.raises(Problem, match="Screen"):
         f.check(replace(f, image=changed), Action("press", "Enter", key="enter"))
+
+
+@pytest.mark.parametrize("fmt", [QImage.Format_Grayscale8, QImage.Format_RGB888])
+def test_ignore_padding_in_odd_width_images(fmt):
+    from scubadive.desktop import pixels
+
+    image = QImage(23, 10, fmt)
+    image.fill(0)
+    stride = image.bytesPerLine()
+    for i in range(1, image.height() + 1):
+        image.bits()[stride * i - 1] = 255
+    assert pixels(image) == bytes(23 * 10 * image.depth() // 8)

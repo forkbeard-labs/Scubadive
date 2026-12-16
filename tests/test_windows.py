@@ -31,16 +31,22 @@ def test_blocked_input(monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Requires the Windows OCR runtime")
 def test_windows_ocr(app):
-    from PySide6.QtGui import QFont, QImage, QPainter
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
     from scubadive.desktop import Frame
 
     image = QImage(600, 200, QImage.Format_RGB32)
-    image.fill(0xFFFFFF)
+    image.fill(QColor("white"))
     p = QPainter(image)
-    p.setFont(QFont("Arial", 36))
+    p.setPen(QColor("black"))
+    p.setFont(QFont("Arial", 24))
     p.drawText(50, 100, "Ocean")
     p.end()
+    from scubadive.desktop import pixels
+
+    assert pixels(image.convertToFormat(QImage.Format_Grayscale8)).count(0) > 100, (
+        "Test label was not drawn"
+    )
     from concurrent.futures import ThreadPoolExecutor
 
     with ThreadPoolExecutor() as pool:

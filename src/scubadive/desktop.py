@@ -10,12 +10,22 @@ from PySide6.QtGui import QGuiApplication, QImage
 from .actions import Problem, validate
 
 
+def pixels(image):
+    """Return just the pixels. Qt may leave uninitialized padding at the end of rows."""
+    width = image.width() * image.depth() // 8
+    stride = image.bytesPerLine()
+    data = image.constBits()
+    if stride == width:
+        return bytes(data)
+    return b"".join(data[i : i + width] for i in range(0, len(data), stride))
+
+
 def changed(a, b, tolerance):
     # Downsample before comparing so small animations and blinking carets are tolerable.
     def sample(img):
         thumb = img.scaledToWidth(min(320, img.width()), Qt.SmoothTransformation)
         rgb = thumb.convertToFormat(QImage.Format_RGB888)
-        return bytes(rgb.constBits())
+        return pixels(rgb)
 
     first, second = sample(a), sample(b)
     return sum(abs(i - j) > 24 for i, j in zip(first, second)) > len(first) * tolerance

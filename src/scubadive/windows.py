@@ -133,13 +133,15 @@ def read_words(jpeg):
     from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
     from winrt.windows.media.ocr import OcrEngine
 
+    from .desktop import pixels
+
     async def recognize():
         engine = OcrEngine.try_create_from_user_profile_languages()
         if engine is None:
             raise Problem("Install OCR for a preferred language in Windows Settings.")
-        image = QImage.fromData(jpeg).convertToFormat(QImage.Format_ARGB32)
+        image = QImage.fromData(jpeg).convertToFormat(QImage.Format_Grayscale8)
         bitmap = SoftwareBitmap.create_copy_from_buffer(
-            bytes(image.constBits()), BitmapPixelFormat.BGRA8, image.width(), image.height()
+            pixels(image), BitmapPixelFormat.GRAY8, image.width(), image.height()
         )
         result = await engine.recognize_async(bitmap)
         rows = []
