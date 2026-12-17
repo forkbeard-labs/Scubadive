@@ -233,3 +233,33 @@ def test_takeover_excludes_the_resized_review_panel(window, app):
     pos = panel.approve.mapToGlobal(panel.approve.rect().center())
     ratio = panel.devicePixelRatioF()
     assert guard.panel.contains(round(pos.x() * ratio), round(pos.y() * ratio))
+
+
+def test_settle_waits_for_a_stable_screen(window, timers, monkeypatch):
+    samples = iter([b"\x00" * 30, b"\xff" * 30, b"\x10" * 30, b"\x10" * 30, b"\x10" * 30])
+    taken = []
+
+    def sample():
+        taken.append(1)
+        return next(samples)
+
+    monkeypatch.setattr("scubadive.desktop.sample", sample)
+    done = Mock()
+    window.settle(done)
+    while timers and not done.called:
+        timers.pop(0)()
+    done.assert_called_once()
+    assert len(taken) == 4
+
+
+def test_settle_gives_up_on_animation(window, timers, monkeypatch):
+    values = iter(range(1000))
+    monkeypatch.setattr("scubadive.desktop.sample", lambda: bytes([next(values) * 50 % 250]) * 30)
+    done = Mock()
+    window.settle(done, polls=5)
+    count = 0
+    while timers:
+        timers.pop(0)()
+        count += 1
+    done.assert_called_once()
+    assert count == 6

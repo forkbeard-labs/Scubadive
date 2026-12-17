@@ -127,15 +127,27 @@ def locate(rows, label):
     return hits[0]
 
 
-def local(task, mode, image, width, height):
+def local(task, mode, image, width, height, text=None):
+    """Built-in commands. OCR runs on `text` when given, at logical resolution."""
+    source = image if text is None else text
+
+    def find(label):
+        x, y = find_label(source, label)
+        if source is image:
+            return x, y
+        return (
+            min(width - 1, int((x + 0.5) * width / source.width())),
+            min(height - 1, int((y + 0.5) * height / source.height())),
+        )
+
     verb, _, value = task.strip().partition(" ")
     verb, value = verb.lower(), value.strip()
     if mode == "guide":
         label = value if verb in ("show", "find", "click", "point") else task
-        x, y = find_label(image, label)
+        x, y = find(label)
         data = dict(kind="point", x=x, y=y, message=f"Look here for {label}.")
     elif verb == "click":
-        x, y = find_label(image, value)
+        x, y = find(value)
         data = dict(kind="click", x=x, y=y, message=f"Check the match for {value}.")
     elif verb == "press":
         data = dict(

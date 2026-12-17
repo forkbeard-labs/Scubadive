@@ -4,6 +4,7 @@ import base64
 import json
 import os
 from dataclasses import dataclass, field
+from threading import Lock
 from urllib.parse import urlsplit
 
 import httpx
@@ -15,6 +16,19 @@ OLLAMA = "http://127.0.0.1:11434"
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
 
 
+CLIENTS = {}
+CLIENTS_LOCK = Lock()
+
+
+def client(local):
+    """Reuse connections between steps. A new TLS handshake per step adds avoidable delay."""
+    with CLIENTS_LOCK:
+        if local not in CLIENTS:
+            # A local screenshot should never be forwarded to a system HTTP proxy.
+            CLIENTS[local] = httpx.Client(trust_env=not local)
+        return CLIENTS[local]
+
+
 def request_json(method, url, *, metadata=False, **kwargs):
     parsed = urlsplit(url)
     host = parsed.netloc
@@ -23,8 +37,7 @@ def request_json(method, url, *, metadata=False, **kwargs):
     wait = 10 if metadata else (300 if local else 45)
     timeout = httpx.Timeout(45, connect=5 if local else 45, read=wait)
     try:
-        # A local screenshot should never be forwarded to a system HTTP proxy.
-        response = httpx.request(method, url, timeout=timeout, trust_env=not local, **kwargs)
+        response = client(local).request(method, url, timeout=timeout, **kwargs)
         response.raise_for_status()
         return response.json()
     except (httpx.ConnectError, httpx.ConnectTimeout) as e:

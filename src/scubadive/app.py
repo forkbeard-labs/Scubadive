@@ -404,7 +404,7 @@ class Assistant(Panel):
         token, task, mode = self.generation, self.task, self.mode
         if mode == "control" and not self.guard:
             self.guard = desktop.Guard(lambda: self.takeover.emit(token))
-        frame = desktop.capture(mode == "control")
+        frame = desktop.capture(mode == "control", ocr=not self.provider.model)
         image = frame.image
         history = list(self.history)
         status = "Reading the screen…"
@@ -418,7 +418,7 @@ class Assistant(Panel):
                 return self.provider.plan(
                     task, mode, frame.jpeg(), image.width(), image.height(), history
                 )
-            return local(task, mode, image, image.width(), image.height())
+            return local(task, mode, image, image.width(), image.height(), frame.text)
 
         self.background(plan, lambda action: self.propose(frame, action))
 
@@ -484,7 +484,32 @@ class Assistant(Panel):
         elif len(self.history) >= MAX_STEPS:
             self.later(300, lambda: self.finish("Step limit reached. Check the result."))
         else:
-            self.later(650, self.observe)
+            self.settle(self.observe)
+
+    def settle(self, then, polls=25):
+        """Look again once two samples 100 ms apart match, instead of a fixed delay.
+
+        Slow pages get up to 2.5 seconds. Without screen access, wait about 650 ms.
+        """
+        previous = []
+
+        def poll(remaining):
+            try:
+                current = desktop.sample()
+            except Problem:
+                current = None
+            stable = (
+                current is not None
+                and previous
+                and not desktop.differs(previous[-1], current, 0.002)
+            )
+            if stable or remaining <= 0 or (current is None and remaining <= polls - 6):
+                then()
+                return
+            previous[:] = [current] if current is not None else []
+            self.later(100, lambda: poll(remaining - 1))
+
+        self.later(150, lambda: poll(polls))
 
     def rearm(self):
         self.guard.sending = False

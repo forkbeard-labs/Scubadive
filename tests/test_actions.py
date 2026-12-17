@@ -96,3 +96,26 @@ def test_local_ocr():
     assert 50 <= x < 190 and 55 < y < 100
     with pytest.raises(Problem, match="0 matches"):
         find_label(image, "River")
+
+
+def test_ocr_uses_logical_resolution_and_maps_back():
+    from scubadive.desktop import text_image
+
+    ocean = QImage(str(Path(__file__).parent / "fixtures" / "ocean.png"))
+    # A 200% display: the raw capture is twice the logical size, the model image is smaller.
+    raw = ocean.scaled(ocean.width() * 2, ocean.height() * 2)
+    text = text_image(raw, 2.0)
+    assert text.size() == ocean.size()
+    small = raw.scaled(ocean.width() // 2, ocean.height() // 2)
+    action = local("Click Ocean", "control", small, small.width(), small.height(), text)
+    assert 25 <= action.x < 95 and 27 < action.y < 50
+
+
+def test_text_image_is_bounded():
+    from scubadive.desktop import TEXT_SIZE, text_image
+
+    huge = QImage(3840 * 2, 2160 * 2, QImage.Format_RGB32)
+    assert text_image(huge, 1.0).width() == TEXT_SIZE
+    assert text_image(huge, 2.0).width() == TEXT_SIZE
+    normal = QImage(1920, 1080, QImage.Format_RGB32)
+    assert text_image(normal, 1.0).size() == normal.size()

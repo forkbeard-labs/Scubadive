@@ -20,15 +20,20 @@ def pixels(image):
     return b"".join(data[i : i + width] for i in range(0, len(data), stride))
 
 
-def changed(a, b, tolerance):
+def thumbnail(image):
     # Downsample before comparing so small animations and blinking carets are tolerable.
-    def sample(img):
-        thumb = img.scaledToWidth(min(320, img.width()), Qt.SmoothTransformation)
-        rgb = thumb.convertToFormat(QImage.Format_RGB888)
-        return pixels(rgb)
+    thumb = image.scaledToWidth(min(320, image.width()), Qt.SmoothTransformation)
+    return pixels(thumb.convertToFormat(QImage.Format_RGB888))
 
-    first, second = sample(a), sample(b)
+
+def differs(first, second, tolerance):
+    if len(first) != len(second):
+        return True
     return sum(abs(i - j) > 24 for i, j in zip(first, second)) > len(first) * tolerance
+
+
+def changed(a, b, tolerance):
+    return differs(thumbnail(a), thumbnail(b), tolerance)
 
 
 @dataclass
@@ -37,11 +42,15 @@ class Frame:
     width: int
     height: int
     focus: object
+    # Logical-resolution copy for text recognition. Downscaling a high-DPI screen to the
+    # model size leaves UI text too small for Tesseract.
+    text: QImage | None = None
 
     def jpeg(self):
         buf = QBuffer()
         buf.open(QIODevice.WriteOnly)
-        if not self.image.save(buf, "JPEG", 90):
+        # Quality 75 is about a third smaller than 90 with no visible loss on UI text.
+        if not self.image.save(buf, "JPEG", 75):
             raise Problem("Could not encode the screen.")
         return bytes(buf.data())
 
@@ -87,7 +96,11 @@ def foreground():
     raise Problem("Control requires Windows or Linux X11.")
 
 
-def capture(control):
+MODEL_SIZE = 1440
+TEXT_SIZE = 2880
+
+
+def primary():
     screen = QGuiApplication.primaryScreen()
     if (
         QGuiApplication.platformName() not in ("windows", "xcb")
@@ -95,15 +108,46 @@ def capture(control):
         or not screen.geometry().topLeft().isNull()
     ):
         raise Problem("Use Windows or X11 with the primary display at (0, 0).")
-    focus = foreground() if control else None
+    return screen
+
+
+def grab(screen):
     image = screen.grabWindow(0).toImage()
     if image.isNull():
         raise Problem("Could not capture the primary screen.")
     image.setDevicePixelRatio(1)
-    width, height = image.width(), image.height()
-    if max(width, height) > 1440:
-        image = image.scaled(1440, 1440, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-    return Frame(image, width, height, focus)
+    return image
+
+
+def fit(image, size):
+    if max(image.width(), image.height()) <= size:
+        return image
+    return image.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+
+
+def text_image(image, ratio):
+    """Scale to logical pixels, where UI text is about the same size at any display scale."""
+    if ratio > 1:
+        image = image.scaled(
+            round(image.width() / ratio),
+            round(image.height() / ratio),
+            Qt.IgnoreAspectRatio,
+            Qt.SmoothTransformation,
+        )
+    return fit(image, TEXT_SIZE)
+
+
+def capture(control, ocr=False):
+    screen = primary()
+    focus = foreground() if control else None
+    raw = grab(screen)
+    text = text_image(raw, screen.devicePixelRatio()) if ocr else None
+    return Frame(fit(raw, MODEL_SIZE), raw.width(), raw.height(), focus, text)
+
+
+def sample():
+    """A small, cheap view of the primary screen for detecting when it stops changing."""
+    return thumbnail(grab(primary()))
 
 
 class Guard:

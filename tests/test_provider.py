@@ -56,8 +56,8 @@ def test_ollama_discovery_and_vision_request(monkeypatch):
 
     model = "qwen3.8:27b"
 
-    def request(method, url, **kwargs):
-        assert kwargs["trust_env"] is False
+    def request(self, method, url, **kwargs):
+        assert self.trust_env is False
         assert kwargs["timeout"].connect == 5
         if url == OLLAMA + "/api/tags":
             assert method == "GET"
@@ -93,7 +93,7 @@ def test_ollama_discovery_and_vision_request(monkeypatch):
             }
         return httpx.Response(200, request=httpx.Request(method, url), json=body)
 
-    monkeypatch.setattr(httpx, "request", request)
+    monkeypatch.setattr(httpx.Client, "request", request)
     assert ollama_models() == [model]
     p = Provider.for_ollama(model)
     assert p.plan("Show File", "guide", b"img", 100, 100, []).kind == "point"
@@ -121,12 +121,12 @@ def test_ollama_rejects_text_only_model(monkeypatch):
 def test_local_failure_messages(monkeypatch, failure, message):
     import httpx
 
-    def request(method, url, **kwargs):
+    def request(self, method, url, **kwargs):
         if isinstance(failure, str):
             raise getattr(httpx, failure)("private data")
         return httpx.Response(failure, request=httpx.Request(method, url), text="private data")
 
-    monkeypatch.setattr(httpx, "request", request)
+    monkeypatch.setattr(httpx.Client, "request", request)
     p = Provider("http://localhost:11434/v1", "qwen3.8:27b")
     with pytest.raises(Problem, match=message) as e:
         p.plan("Show File", "guide", b"img", 100, 100, [])
