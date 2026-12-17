@@ -71,9 +71,12 @@ def target(app):
 
 def exercise(panel, task, expected, *, level="review"):
     # A fresh foreground target for each task keeps activation independent of prior input.
+    from scubadive import desktop
+
     panel.select("control")
     panel.run.setCurrentIndex(panel.run.findData(level))
     automatic = level != "review"
+    before = desktop.pointer()
     panel.edit.setText(task)
     panel.go.click()
     child = QProcess()
@@ -110,6 +113,9 @@ def exercise(panel, task, expected, *, level="review"):
                 break
         if bytes(child.readAllStandardOutput()).strip() != expected.encode():
             raise RuntimeError(f"Target did not receive {expected}. {panel.notice.text()}")
+        after = desktop.pointer()
+        if expected == "clicked" and max(abs(a - b) for a, b in zip(before, after)) > 3:
+            raise RuntimeError(f"The pointer was not returned: {before} became {after}")
         print(f"Verified {expected} in the test window ({level})", flush=True)
     finally:
         panel.cancel()

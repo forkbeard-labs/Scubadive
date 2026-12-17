@@ -28,7 +28,7 @@ In **Control**, pick a run level. Scubadive remembers it for your user account.
 
 At every level, Scubadive stops and asks before a step that the model marks as sending, posting, deleting, buying or changing account settings, and before `Alt+F4`, `Ctrl+W`, `Ctrl+Q`, `Ctrl+Enter` and `Shift+Delete`. Shortcuts that open the Run dialog, Task Manager or the lock screen are never sent. Guide never sends input.
 
-Scubadive's cursor glides to each target so you can follow along. Choose **Slow**, **Normal** or **Fast cursor** to set how long it takes. On Windows, Scubadive's own panels and cursor are kept out of screenshots, so they stay visible while it looks and acts.
+Scubadive's cursor glides to each target so you can follow along. Choose **Slow**, **Normal** or **Fast cursor** to set how long it takes. Scubadive borrows your pointer only while a task runs and puts it back where you left it when the task ends, unless you took over. On Windows, Scubadive's own panels and cursor are kept out of screenshots, so they stay visible while it looks and acts.
 
 ## Take over, correct and end
 

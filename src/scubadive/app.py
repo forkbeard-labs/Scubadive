@@ -83,6 +83,8 @@ class Assistant(Panel):
         self.live_spec = self.live_mic = self.speaker = None
         self.live_waiting = False
         self.live_said = self.live_words = ""
+        # Where the person left the pointer before Scubadive borrowed it for a task.
+        self.borrowed = None
         self.live_timer = QTimer(self)
         self.live_timer.setInterval(1000)
         self.live_timer.timeout.connect(self.live_tick)
@@ -654,6 +656,7 @@ class Assistant(Panel):
 
     def reset(self):
         self.halt()
+        self.give_back()
         if self.live and self.live_call:
             self.live.result(self.live_call, "Stopped by the user.")
         self.live_call = None
@@ -755,6 +758,8 @@ class Assistant(Panel):
         """Stop before the next step and hand control back without ending the task."""
         if self.paused or not self.task or self.mode == "practice":
             return
+        # The person took the pointer, so it is no longer ours to put back.
+        self.borrowed = None
         guard, self.guard = self.guard, None
         self.halt()
         self.paused = True
@@ -1195,6 +1200,11 @@ class Assistant(Panel):
     def dispatch(self, frame, actions, index=0):
         action = actions[index]
         if self.mode == "control" and action.kind in SENDABLE:
+            if action.points and self.borrowed is None:
+                try:
+                    self.borrowed = desktop.pointer()
+                except Exception:
+                    self.borrowed = None
             try:
                 self.guard.send(frame, action, first=index == 0)
             except Stale:
@@ -1228,6 +1238,15 @@ class Assistant(Panel):
             self.later(300, lambda: self.finish("Step limit reached. Check the result."))
         else:
             self.settle(self.observe)
+
+    def give_back(self):
+        """After a task, return the pointer to where the person left it."""
+        point, self.borrowed = self.borrowed, None
+        if point is not None:
+            try:
+                desktop.place(point)
+            except Exception:
+                pass
 
     def rearm(self, stamp):
         if self.guard and self.last_send is stamp:

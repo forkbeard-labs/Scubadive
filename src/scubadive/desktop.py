@@ -389,6 +389,34 @@ class Watch:
         self.listener.stop()
 
 
+def pointer():
+    """The pointer's position in physical desktop pixels."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        point = wintypes.POINT()
+        if not ctypes.windll.user32.GetCursorPos(ctypes.byref(point)):
+            raise Problem("Could not read the pointer position.")
+        return point.x, point.y
+    from pynput import mouse
+
+    x, y = mouse.Controller().position
+    return int(x), int(y)
+
+
+def place(point):
+    """Put the pointer back where the person left it."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.SetCursorPos(*point)
+        return
+    from pynput import mouse
+
+    mouse.Controller().position = point
+
+
 PYNPUT_KEYS = {"esc": "esc", "pageup": "page_up", "pagedown": "page_down", "win": "cmd"}
 
 

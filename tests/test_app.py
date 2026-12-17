@@ -623,3 +623,35 @@ def test_hands_free_ignores_its_own_voice_and_can_end(window, timers):
     window.session = [{"task": "Earlier", "result": "Done"}]
     window.heard_live("End the dive")
     assert window.task is None and window.session == []
+
+
+def test_pointer_is_returned_after_a_task_but_not_after_a_takeover(window, timers, monkeypatch):
+    placed = []
+    monkeypatch.setattr("scubadive.desktop.pointer", lambda: (900, 700))
+    monkeypatch.setattr("scubadive.desktop.place", placed.append)
+    guard = running(window, model=False)
+    level(window, "all")
+    window.propose(frame(), (Action("click", "Open", 20, 10),))
+    drain(timers)
+    guard.send.assert_called_once()
+    assert placed == [(900, 700)]
+    assert "Input sent" in window.notice.text()
+
+    guard = running(window)
+    window.propose(frame(), (Action("click", "Open", 20, 10),))
+    window.approve()
+    timers.pop(0)()  # The click is sent and the pointer is borrowed.
+    window.interrupt(guard, "input")
+    window.cancel()
+    assert placed == [(900, 700)]  # Unchanged: the person has the pointer now.
+
+
+def test_keyboard_only_tasks_leave_the_pointer_alone(window, timers, monkeypatch):
+    placed = []
+    monkeypatch.setattr("scubadive.desktop.pointer", lambda: (1, 1))
+    monkeypatch.setattr("scubadive.desktop.place", placed.append)
+    running(window, model=False)
+    level(window, "all")
+    window.propose(frame(), (Action("type", "Write", text="Reef"),))
+    drain(timers)
+    assert placed == []
