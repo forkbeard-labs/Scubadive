@@ -1,7 +1,10 @@
 """Small, non-activating review surface and original vector artwork."""
 
+from pathlib import Path
+
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -77,16 +80,9 @@ def logo():
     img = QPixmap(80, 80)
     img.setDevicePixelRatio(2)
     img.fill(Qt.transparent)
+    renderer = QSvgRenderer(str(Path(__file__).with_name("logo.svg")))
     p = QPainter(img)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor("#62eace"))
-    p.drawRoundedRect(2, 2, 36, 36, 12, 12)
-    p.setPen(QPen(QColor("#0b2636"), 2.6, Qt.SolidLine, Qt.RoundCap))
-    for y in (17, 23):
-        path = QPainterPath(QPointF(10, y))
-        path.cubicTo(17, y - 8, 23, y + 8, 30, y)
-        p.drawPath(path)
+    renderer.render(p, QRectF(2, 2, 36, 36))
     p.end()
     return img
 

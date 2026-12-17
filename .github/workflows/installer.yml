@@ -1,0 +1,57 @@
+name: Windows installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/installer.yml'
+      - 'packaging/windows/**'
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'tests/fixtures/ocean.png'
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.12'
+      - run: uv sync --locked --no-dev --group packaging
+      - name: Bundle Scubadive and its runtime
+        run: |
+          .\.venv\Scripts\python.exe packaging/windows/build.py 2>&1 | Tee-Object build.log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content build.log -Tail 8 | ForEach-Object { Write-Host "::error::$_" }
+            exit 1
+          }
+      - name: Compile per-user installer
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) {
+            choco install innosetup --yes --no-progress
+          }
+          $version = .\.venv\Scripts\python.exe -c "import importlib.metadata as m; print(m.version('scubadive'))"
+          & $compiler "/DVersion=$version" packaging/windows/installer.iss 2>&1 | Tee-Object setup.log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content setup.log -Tail 5 | ForEach-Object { Write-Host "::error::$_" }
+            exit 1
+          }
+      - name: Install, verify bundled OCR and UI, uninstall
+        run: ./packaging/windows/test-install.ps1
+      - name: Checksum
+        run: |
+          $asset = 'Scubadive-Setup-x64.exe'
+          $hash = (Get-FileHash "dist/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $asset" | Set-Content -Encoding ascii "dist/$asset.sha256"
+          Write-Host "::notice::SHA256 $hash"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Scubadive-Windows-x64
+          path: dist/Scubadive-Setup-x64.exe*
+          compression-level: 0
+          if-no-files-found: error

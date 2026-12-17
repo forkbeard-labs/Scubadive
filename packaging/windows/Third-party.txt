@@ -1,0 +1,17 @@
+Scubadive is distributed under the MIT license (LICENSE.txt).
+Third-party components retain their own licenses. The licenses directory
+includes Python package notices and the GPLv3, LGPLv3 and Apache 2.0 texts.
+
+Qt for Python, Qt and Shiboken are dynamically loaded under LGPLv3.
+You may replace the libraries in _internal with compatible modified builds
+and reverse engineer for debugging modifications to these libraries.
+See https://doc.qt.io/qtforpython-6/licenses.html and the Qt sources at
+https://download.qt.io/archive/qt/ and https://download.qt.io/archive/qtforpython/ .
+The pinned versions and build instructions are available with the source at
+https://github.com/forkbeard-labs/Scubadive .
+
+The English recognition model comes from Tesseract tessdata_fast under
+Apache 2.0. See https://github.com/tesseract-ocr/tessdata_fast .
+Tesseract and Leptonica are included via tesserocr. The PyInstaller
+bootloader is distributed with the PyInstaller license exception.
+See https://pyinstaller.org/en/stable/license.html .

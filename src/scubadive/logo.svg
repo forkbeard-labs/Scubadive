@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-label="Scubadive">
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#9effdf"/><stop offset=".64" stop-color="#4de8d0"/><stop offset="1" stop-color="#17b9c5"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="33" fill="url(#sea)"/>
+  <g fill="#082239">
+    <path transform="translate(-3 0)" d="M17 53Q17 44 26 43Q63 38 94 43Q103 44 103 53L100 71Q98 84 85 84H76Q70 84 66 77L60 67L54 77Q50 84 43 84H35Q22 84 20 71Z"/>
+    <path d="M102 25Q102 20 107 20H114V30H112V82Q112 105 89 105H71V94H89Q102 94 102 81Z"/>
+    <rect x="51" y="90" width="25" height="18" rx="8"/>
+    <circle cx="40" cy="29" r="5"/><circle cx="53" cy="17" r="7"/>
+  </g>
+  <path transform="translate(-3 0)" fill="#b6fff0" d="M28 54Q41 52 56 52L46 70Q45 73 41 73H35Q31 73 30 68ZM92 54Q79 52 64 52L74 70Q75 73 79 73H85Q89 73 90 68Z"/>
+</svg>
