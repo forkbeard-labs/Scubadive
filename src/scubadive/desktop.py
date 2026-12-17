@@ -5,8 +5,8 @@ import sys
 from dataclasses import dataclass
 from threading import Event, Thread
 
-from PySide6.QtCore import QBuffer, QIODevice, QRect, Qt
-from PySide6.QtGui import QGuiApplication, QImage
+from PySide6.QtCore import QBuffer, QIODevice, QPoint, QRect, Qt
+from PySide6.QtGui import QGuiApplication, QImage, QPainter
 
 from .actions import SENDABLE, Problem, Stale, validate
 
@@ -46,6 +46,9 @@ class Frame:
     # Logical-resolution copy for text recognition. Downscaling a high-DPI screen to the
     # model size leaves UI text too small for Tesseract.
     text: QImage | None = None
+    # The physical desktop position of the image's top-left corner. Displays left of or
+    # above the primary display have negative coordinates.
+    origin: tuple = (0, 0)
 
     def jpeg(self):
         buf = QBuffer()
@@ -67,8 +70,8 @@ class Frame:
     def point(self, x, y):
         """Image pixel to physical desktop pixel."""
         return (
-            int((x + 0.5) * self.width / self.image.width()),
-            int((y + 0.5) * self.height / self.image.height()),
+            self.origin[0] + int((x + 0.5) * self.width / self.image.width()),
+            self.origin[1] + int((y + 0.5) * self.height / self.image.height()),
         )
 
     def target(self, action):
@@ -76,14 +79,25 @@ class Frame:
             return None
         return self.point(action.x, action.y)
 
+    def center(self):
+        """The primary display's center in image pixels."""
+        rect = native(QGuiApplication.primaryScreen())
+        x = (rect.center().x() - self.origin[0]) * self.image.width() // self.width
+        y = (rect.center().y() - self.origin[1]) * self.image.height() // self.height
+        return (
+            max(0, min(self.image.width() - 1, x)),
+            max(0, min(self.image.height() - 1, y)),
+        )
+
     def targets(self, action):
         return tuple(self.point(x, y) for x, y in action.points)
 
     def check(self, newer, action):
         validate(action.history(), "control", self.image.width(), self.image.height())
-        if (self.width, self.height, self.focus, self.image.size()) != (
+        if (self.width, self.height, self.origin, self.focus, self.image.size()) != (
             newer.width,
             newer.height,
+            newer.origin,
             newer.focus,
             newer.image.size(),
         ) or changed(self.image, newer.image, 0.01):
@@ -117,23 +131,84 @@ MODEL_SIZE = 1440
 TEXT_SIZE = 2880
 
 
-def primary():
-    screen = QGuiApplication.primaryScreen()
-    if (
-        QGuiApplication.platformName() not in ("windows", "xcb")
-        or not screen
-        or not screen.geometry().topLeft().isNull()
-    ):
-        raise Problem("Use Windows or X11 with the primary display at (0, 0).")
-    return screen
+def native(screen):
+    """A display's rectangle in physical desktop pixels. Qt keeps each display's top-left
+    corner at its native position and scales only the size."""
+    g = screen.geometry()
+    ratio = screen.devicePixelRatio()
+    return QRect(g.x(), g.y(), round(g.width() * ratio), round(g.height() * ratio))
+
+
+def layout():
+    """Every display, primary first, with its physical rectangle."""
+    first = QGuiApplication.primaryScreen()
+    ordered = [first] + [s for s in QGuiApplication.screens() if s is not first]
+    return [(screen, native(screen)) for screen in ordered if screen]
+
+
+def displays():
+    if QGuiApplication.platformName() not in ("windows", "xcb") or not layout():
+        raise Problem("Control requires Windows or Linux X11.")
+    return layout()
+
+
+def screen_at(point):
+    """The display holding a physical point, or the primary display."""
+    found = layout()
+    for screen, rect in found:
+        if rect.contains(QPoint(*point)):
+            return screen, rect
+    return found[0]
+
+
+def logical(point):
+    """Physical desktop pixel to Qt coordinates, for placing Scubadive's own windows."""
+    screen, rect = screen_at(point)
+    ratio = screen.devicePixelRatio()
+    return (rect.x() + (point[0] - rect.x()) / ratio, rect.y() + (point[1] - rect.y()) / ratio)
+
+
+def physical(rect):
+    """A Qt rectangle on one display to physical desktop pixels."""
+    screen = QGuiApplication.screenAt(rect.center()) or QGuiApplication.primaryScreen()
+    g = screen.geometry()
+    ratio = screen.devicePixelRatio()
+    return QRect(
+        round(g.x() + (rect.x() - g.x()) * ratio),
+        round(g.y() + (rect.y() - g.y()) * ratio),
+        round(rect.width() * ratio),
+        round(rect.height() * ratio),
+    )
 
 
 def grab(screen):
     image = screen.grabWindow(0).toImage()
     if image.isNull():
-        raise Problem("Could not capture the primary screen.")
+        raise Problem("Could not capture the screen.")
     image.setDevicePixelRatio(1)
     return image
+
+
+def desktop(found=None):
+    """All displays in one image of the physical desktop, with its rectangle."""
+    found = found or displays()
+    if len(found) == 1:
+        screen, rect = found[0]
+        image = grab(screen)
+        return image, QRect(rect.topLeft(), image.size())
+    union = QRect()
+    for _, rect in found:
+        union = union.united(rect)
+    canvas = QImage(union.size(), QImage.Format_RGB32)
+    canvas.fill(0)
+    painter = QPainter(canvas)
+    for screen, rect in found:
+        image = grab(screen)
+        if image.size() != rect.size():
+            image = image.scaled(rect.size(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        painter.drawImage(rect.topLeft() - union.topLeft(), image)
+    painter.end()
+    return canvas, union
 
 
 def fit(image, size):
@@ -142,7 +217,7 @@ def fit(image, size):
     return image.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
 
 
-def text_image(image, ratio):
+def text_image(image, ratio, size=TEXT_SIZE):
     """Scale to logical pixels, where UI text is about the same size at any display scale."""
     if ratio > 1:
         image = image.scaled(
@@ -151,15 +226,27 @@ def text_image(image, ratio):
             Qt.IgnoreAspectRatio,
             Qt.SmoothTransformation,
         )
-    return fit(image, TEXT_SIZE)
+    return fit(image, size)
 
 
 def capture(control, ocr=False):
-    screen = primary()
+    found = displays()
     focus = foreground() if control else None
-    raw = grab(screen)
-    text = text_image(raw, screen.devicePixelRatio()) if ocr else None
-    return Frame(fit(raw, MODEL_SIZE), raw.width(), raw.height(), focus, text)
+    raw, rect = desktop(found)
+    # Side-by-side displays get more pixels so text stays readable.
+    room = min(len(found), 2)
+    text = None
+    if ocr:
+        # With mixed scaling, keep the sharper display's text at least logical size.
+        ratio = min(screen.devicePixelRatio() for screen, _ in found)
+        text = text_image(raw, ratio, TEXT_SIZE * room)
+    image = fit(raw, MODEL_SIZE * room)
+    return Frame(image, rect.width(), rect.height(), focus, text, (rect.x(), rect.y()))
+
+
+def sample():
+    """A small, cheap view of every display for detecting when the screen stops changing."""
+    return thumbnail(desktop()[0])
 
 
 def warm():
@@ -181,7 +268,10 @@ def elements(frame, timeout=2.5):
     from .access import elements as read
 
     result = []
-    worker = Thread(target=lambda: result.extend(read(frame.width, frame.height)), daemon=True)
+    worker = Thread(
+        target=lambda: result.extend(read(frame.width, frame.height, origin=frame.origin)),
+        daemon=True,
+    )
     worker.start()
     worker.join(timeout)
     if worker.is_alive():
@@ -190,15 +280,10 @@ def elements(frame, timeout=2.5):
     sy = frame.image.height() / frame.height
     found = []
     for element in list(result):
-        x = min(frame.image.width() - 1, int(element["x"] * sx))
-        y = min(frame.image.height() - 1, int(element["y"] * sy))
+        x = min(frame.image.width() - 1, int((element["x"] - frame.origin[0]) * sx))
+        y = min(frame.image.height() - 1, int((element["y"] - frame.origin[1]) * sy))
         found.append({**element, "x": x, "y": y})
     return found
-
-
-def sample():
-    """A small, cheap view of the primary screen for detecting when it stops changing."""
-    return thumbnail(grab(primary()))
 
 
 class Guard:

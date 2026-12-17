@@ -877,24 +877,15 @@ class Assistant(Panel):
                 image.height(),
                 frame.text,
                 lambda: desktop.elements(frame),
+                frame.center(),
             )
 
         self.background(plan, lambda actions: self.propose(frame, actions))
 
     def set_panel(self):
         if self.guard:
-            rect = self.review.frameGeometry()
-            scale = self.review.devicePixelRatioF()
-            self.guard.panel = (
-                QRect(
-                    round(rect.x() * scale),
-                    round(rect.y() * scale),
-                    round(rect.width() * scale),
-                    round(rect.height() * scale),
-                )
-                if self.review.isVisible()
-                else QRect()
-            )
+            visible = self.review.isVisible()
+            self.guard.panel = desktop.physical(self.review.frameGeometry()) if visible else QRect()
 
     def automatic(self, actions):
         if self.mode != "control" or any(a.sensitive for a in actions):
@@ -926,6 +917,9 @@ class Assistant(Panel):
         automatic = self.automatic(actions)
         sensitive = self.mode == "control" and any(a.sensitive for a in actions)
         message = "Running automatically." if automatic else first.message
+        target = frame.target(first)
+        spot = desktop.logical(target) if target else None
+        screen = desktop.screen_at(target)[0] if target else None
         self.review.present(
             f"{self.mode.upper()}    /    STEP {n}",
             message,
@@ -937,17 +931,17 @@ class Assistant(Panel):
                 "Check this step. It may send, delete or close something." if sensitive else ""
             ),
             hint=TAKEOVER if self.mode == "control" else "",
+            screen=screen,
+            target=spot,
         )
         self.set_panel()
         if not automatic and self.listener:
             self.talk(f"{first.message} Say go ahead, or stop.")
         glide, dwell = self.cursor_timing()
-        if first.points:
-            x, y = frame.target(first)
-            ratio = QApplication.primaryScreen().devicePixelRatio()
-            self.marker.glide(x / ratio, y / ratio, glide)
+        if target:
+            self.marker.glide(*spot, glide)
             if self.mode == "guide":
-                self.watch_guide(frame.target(first), ratio)
+                self.watch_guide(target, screen.devicePixelRatio())
         else:
             self.marker.hide()
         if automatic:

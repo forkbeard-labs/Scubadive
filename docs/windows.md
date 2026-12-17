@@ -44,7 +44,7 @@ For maintainers, a `vMAJOR.MINOR.PATCH` tag triggers publication. Update the ver
 
 ## Interactive verification
 
-Use an ordinary Windows 10 or 11 x64 account with a blank Notepad document on the primary screen. Close private apps and keep the model environment variables unset for these checks.
+Use an ordinary Windows 10 or 11 x64 account with a blank Notepad document. Close private apps and keep the model environment variables unset for these checks.
 
 - **Launch** — Run Start Scubadive.cmd from a folder containing spaces. Check that the panel opens. Minimize it and tap Ctrl+Alt+Space. If another program owns the shortcut, the header should say “Shortcut busy”.
 - **Practice** — Approve the sample text, then stop before Save. No desktop input should occur. A new request must require a new approval.
@@ -56,6 +56,8 @@ Use an ordinary Windows 10 or 11 x64 account with a blank Notepad document on th
 - **Corrections** — With a vision model, pause a task, press Ctrl+Alt+Space, type a correction and choose **Resume**. The next step should follow it.
 - **Voice** — Hold Ctrl+Alt+Space, say “Type Hello” and release. Check the editable transcript. It must not start a task by itself unless **Run voice requests at once** is on. With a model, ask a question by voice and confirm the answer is read aloud.
 - **Open an app** — Try “Open Notepad” and approve the four inputs together. Notepad should open.
+- **Hands-free** — Turn on **Hands-free: keep listening**. Say “Scuba, type Hello” with Notepad focused, then say “Go ahead”. During another task, say “Stop”, then “Continue”, then “End the dive”. Confirm that background speech without the wake word does not change the request.
+- **Several displays** — With a second display at 100% and the main display at 150%, try “Click File” on each display. The cursor and panel should appear on the display that holds the target. Repeat with the second display to the left of the main one.
 - **Failure paths** — With microphone access denied, check that typed requests remain available. Try an absent label and an ambiguous label. Neither should produce a click.
 
 The source launcher uses pythonw. Run from PowerShell for console diagnostics. Never attach private screenshots, recordings, provider credentials or command history to a bug report.

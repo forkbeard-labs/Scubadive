@@ -280,7 +280,7 @@ def named(elements, label):
     return hits
 
 
-def local(task, mode, image, width, height, text=None, elements=()):
+def local(task, mode, image, width, height, text=None, elements=(), center=None):
     """Built-in commands. Accessible names come first, then OCR on `text`, which is
     the screen at logical resolution. `elements` may be a list or a function that
     reads them, so commands without a label never wait for accessibility data."""
@@ -325,10 +325,10 @@ def local(task, mode, image, width, height, text=None, elements=()):
     elif verb == "scroll":
         data = dict(
             kind="scroll",
-            x=width // 2,
-            y=height // 2,
+            x=(center or (width // 2, height // 2))[0],
+            y=(center or (width // 2, height // 2))[1],
             direction=value.lower(),
-            message="Scroll three ticks at the center of the screen.",
+            message="Scroll three ticks at the center of the main display.",
         )
     elif verb == "open" and plain(value, 60):
         return open_app(value, mode, width, height)

@@ -345,8 +345,11 @@ class Review(Panel):
         hint="",
         approve="",
         stop="Stop",
+        screen=None,
+        target=None,
     ):
-        """Show a status, or a step with its preview. `approve` overrides the button."""
+        """Show a status, or a step with its preview. `approve` overrides the button.
+        The panel goes to the display holding `target`, on the side away from it."""
         self.title.setText(title)
         self.message.setText(message)
         self.warning.setText(warning)
@@ -358,7 +361,7 @@ class Review(Panel):
         self.preview.setVisible(shown)
         self.action.setVisible(shown)
         self.approve.setVisible(bool(approve) or (shown and not automatic))
-        bounds = QApplication.primaryScreen().availableGeometry()
+        bounds = (screen or QApplication.primaryScreen()).availableGeometry()
         left = False
         if shown:
             first = actions[0]
@@ -380,7 +383,10 @@ class Review(Panel):
                     ry = (y + 0.5) / image.height()
                     ring(p, rx * pix.width(), ry * pix.height())
                 p.end()
-                left = (first.x + 0.5) / image.width() > 0.5
+                if target:
+                    left = target[0] > bounds.center().x()
+                else:
+                    left = (first.x + 0.5) / image.width() > 0.5
             self.preview.setPixmap(pix)
             wrap_exact(self.action, text, 344)
             if first.kind == "point":

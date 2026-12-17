@@ -74,10 +74,8 @@ def foreground():
     if not hwnd or not pid.value or pid.value == os.getpid():
         raise Problem("Focus the target application during the countdown.")
     user.MonitorFromWindow.restype = wintypes.HANDLE
-    user.MonitorFromPoint.restype = wintypes.HANDLE
-    primary = user.MonitorFromPoint(wintypes.POINT(0, 0), 1)
-    if not primary or user.MonitorFromWindow(wintypes.HWND(hwnd), 0) != primary:
-        raise Problem("Move the focused window onto your primary display.")
+    if not user.MonitorFromWindow(wintypes.HWND(hwnd), 0):
+        raise Problem("Move the focused window onto a display.")
     if any(user.GetAsyncKeyState(key) & 0x8000 for key in (0x10, 0x11, 0x12, 0x5B, 0x5C)):
         raise Problem("Release modifier keys and try again.")
     return hwnd, pid.value

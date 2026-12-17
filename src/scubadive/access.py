@@ -94,7 +94,7 @@ def windows(hwnd=None):
     return found
 
 
-def read(uia, hwnd, width, height, roots):
+def read(uia, hwnd, width, height, roots, origin=(0, 0)):
     cache = uia.CreateCacheRequest()
     for prop in (NAME, CONTROL_TYPE, RECT, ENABLED):
         cache.AddProperty(prop)
@@ -117,20 +117,20 @@ def read(uia, hwnd, width, height, roots):
         if rect.right - rect.left < 4 or rect.bottom - rect.top < 4:
             continue
         center = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
-        if not (0 <= center[0] < width and 0 <= center[1] < height):
+        if not (0 <= center[0] - origin[0] < width and 0 <= center[1] - origin[1] < height):
             continue
         if not visible(center, roots):
             continue
         yield {"name": name, "role": ROLES[kind], "x": center[0], "y": center[1]}
 
 
-def collect(width, height, hwnd):
+def collect(width, height, hwnd, origin):
     uia = automation()
     roots = windows(hwnd)
     found = []
     for n, window in enumerate(roots):
         try:
-            found.extend(read(uia, window, width, height, set(roots)))
+            found.extend(read(uia, window, width, height, set(roots), origin))
         except Exception as e:
             failure(e)
             if n == 0:
@@ -141,8 +141,9 @@ def collect(width, height, hwnd):
     return found[:LIMIT]
 
 
-def elements(width, height, hwnd=None):
-    """Visible, enabled controls in physical pixels, interactive ones first.
+def elements(width, height, hwnd=None, origin=(0, 0)):
+    """Visible, enabled controls in physical pixels, interactive ones first. `origin` is
+    the desktop's top-left corner, which is negative when a display is left of the primary.
 
     Best effort: returns an empty list when UI Automation is unavailable or fails.
     """
@@ -157,7 +158,7 @@ def elements(width, height, hwnd=None):
         # COM objects live only inside collect(), so they are released before the
         # apartment closes. A failure keeps no traceback that would hold them.
         try:
-            return collect(width, height, hwnd)
+            return collect(width, height, hwnd, origin)
         except Exception as e:
             failure(e)
         return []

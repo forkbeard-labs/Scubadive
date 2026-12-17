@@ -21,20 +21,22 @@ No OpenAI application binaries, private interfaces, proprietary prompts, models,
 
 | Reported Skydive behavior | Scubadive on Windows |
 | --- | --- |
-| Live video of the screen | A fresh screenshot per step, taken once the screen stops changing, plus the names and positions of visible controls from Windows UI Automation. |
+| Live video of the screen | A fresh screenshot of every display per step, taken once the screen stops changing, a smaller image of the screen before the last step, and the names and positions of visible controls from Windows UI Automation. |
 | Own cursor and keyboard, adjustable speed | A cursor that glides to each target at a slow, normal or fast speed, then real input through SendInput. Its panels and cursor are excluded from screenshots. |
 | Runs actions on its own, pauses before sending or permanent deletion | Three run levels. In **Run automatically**, steps the model marks as sending, deleting, buying or changing settings, and a fixed list of closing, sending and deleting shortcuts, still wait for approval. |
 | Moving the mouse takes over, Esc twice ends | Physical keys, clicks, scrolling or pointer travel pause the task. **Resume** looks again. Esc twice ends the dive. |
-| Voice and text in one session, talk while it works | Hold Ctrl+Alt+Space to speak a request or a mid-task correction. Text works the same way. Answers to spoken requests can be read aloud offline. |
+| Voice and text in one session, talk while it works | Hands-free mode keeps the offline Windows recognizer listening during a dive: spoken corrections steer the task without pausing, and stop, continue, go ahead and end the dive control it. Scubadive speaks when it needs approval, pauses or finishes. Ctrl+Alt+Space push-to-talk and typing work too. |
 | Persistent agent | A dive keeps up to six finished tasks as context for follow-ups until it ends. |
 | Fast, multi-step actions | Models may return up to three inputs per request, such as click, type and Enter. Connections are reused and screenshots are compressed. |
 
-Not implemented: continuous video, full-duplex speech-to-speech, parallel or background cursors, several displays and a hosted realtime model. The speed of a local model will not match OpenAI's reported figures.
+| Sees the whole desktop | Every display is captured into one image, with mixed display scaling mapped per display. |
+
+Not implemented: a continuous video stream to the model, a neural speech-to-speech model, parallel or background cursors and a hosted realtime model. Hands-free recognition uses the older offline Windows dictation engine. The speed of a local model will not match OpenAI's reported figures.
 
 ## Design
 
 1. **Request.** The floating Qt composer accepts text, a held shortcut or the Mic button. Local Windows speech or an optional transcription endpoint returns editable text, which can also run at once. Practice uses a deterministic in-app note task.
-2. **Observation.** After a short countdown, Qt captures the primary display. The physical dimensions stay attached to the resized image for conversion back to desktop coordinates. Built-in commands read text from a copy at logical resolution. On Windows, UI Automation lists enabled, uncovered controls of the foreground window and the taskbar within 2.5 seconds.
+2. **Observation.** After a short countdown, Qt captures every display into one image of the physical desktop. Its size and origin stay attached to the resized image for conversion back to desktop coordinates, including displays at negative coordinates. Built-in commands read text from a copy at logical resolution. On Windows, UI Automation lists enabled, uncovered controls of the foreground window and the taskbar within 2.5 seconds.
 3. **Planning.** Built-in commands match an exact accessible name first, then English OCR. The optional vision planner receives the task, completed steps, corrections, earlier tasks in the dive, visible controls and one current image. Both routes share a strict action validator in [actions.py](../src/scubadive/actions.py). Guide allows only a point or a final answer. Sequences allow up to three Control actions, and only the first may target the screen.
 4. **Review.** The panel previews each step and the cursor glides to the target. The run level decides whether a step waits for approval. Sensitive steps always wait. The controller consumes a pending proposal once. Each timer and background result carries a task generation, so paused or cancelled work cannot authorize a later input.
 5. **Execution.** Control checks focus, display dimensions, approximate frame similarity and crops around each target before the first input of a step. Later inputs in a sequence check focus and that no takeover happened. On Windows it uses SetCursorPos and SendInput, with Unicode text encoded as UTF-16 units. After input, Scubadive waits for the screen to settle before the next observation. There is no shell tool or clipboard tool, and the Run dialog, Task Manager and lock screen shortcuts are blocked.
