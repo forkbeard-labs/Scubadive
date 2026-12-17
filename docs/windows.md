@@ -21,7 +21,9 @@ To run from PowerShell, install uv if needed with `winget install --exact --id a
 ## Troubleshooting
 
 - **Microphone** — Windows uses System.Speech through Windows PowerShell 5.1. Check microphone access for desktop apps, the default input device and the installed speech language under Windows Settings. Typed input is always available.
-- **Shortcut busy** — Another program has registered Ctrl+Alt+Space. Close the conflicting program and restart Scubadive, or use the panel directly.
+- **Shortcut busy** — Another program has registered Ctrl+Alt+Space. Close the conflicting program and restart Scubadive, or use the panel directly. Push-to-talk and corrections then work only from the panel.
+- **Accessibility** — Built-in commands fall back to text recognition when an application exposes no accessible names or does not answer within 2.5 seconds. Elevated windows do not expose their controls to a normal process.
+- **Spoken answers** — Read aloud uses the default Windows voice and audio output. Check Settings → Time & language → Speech.
 - **Missing runtime DLLs** — If Qt reports a missing Visual C++ runtime, install the [Microsoft Visual C++ x64 runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
 - **Ollama connection** — Open Ollama, then run `(Invoke-RestMethod 'http://127.0.0.1:11434/api/tags').models.name` in PowerShell. Check vision support with `ollama show` followed by the installed model name.
 
@@ -44,13 +46,16 @@ For maintainers, a `vMAJOR.MINOR.PATCH` tag triggers publication. Update the ver
 
 Use an ordinary Windows 10 or 11 x64 account with a blank Notepad document on the primary screen. Close private apps and keep the model environment variables unset for these checks.
 
-- **Launch** — Run Start Scubadive.cmd from a folder containing spaces. Check that the panel opens. Minimize it and press Ctrl+Alt+Space. If another program owns the shortcut, the header should say “Shortcut busy”.
+- **Launch** — Run Start Scubadive.cmd from a folder containing spaces. Check that the panel opens. Minimize it and tap Ctrl+Alt+Space. If another program owns the shortcut, the header should say “Shortcut busy”.
 - **Practice** — Approve the sample text, then stop before Save. No desktop input should occur. A new request must require a new approval.
-- **Guide** — Try “Show File” with a unique English File menu visible. The marker should align with the menu. Click through the marker yourself. Repeat at 100%, 125% and 150% Windows display scaling.
-- **Control** — With **Click automatically** cleared, try “Type Reef” and focus Notepad during the countdown. Confirm the field stays unchanged until approval. Only one copy of Reef should appear. Repeat with “Press Tab” and “Click File”.
-- **Automatic clicks** — Check **Click automatically**, restart Scubadive and confirm the setting stays on in Control. Try “Click File” with a unique File label visible. The menu should open once without approval. “Type Reef” should still pause for approval. Try another click and press Esc when the target ring appears. Confirm no click arrives. Clear the checkbox and verify that clicks pause again.
-- **Takeover** — While reviewing a type request, press Esc or click outside the panel. No proposed text should arrive. Changing foreground apps or the target before dispatch must invalidate approval.
-- **Voice** — Say “Type Hello”, finish recording, and check the editable transcript. It must not start a task by itself.
+- **Guide** — Try “Show File” with a unique English File menu visible. The marker should glide to the menu. Click it yourself. Repeat at 100%, 125% and 150% Windows display scaling.
+- **Review each step** — Try “Type Reef” and focus Notepad during the countdown. Confirm the field stays unchanged until approval. Only one copy of Reef should appear. Repeat with “Press Tab”, “Press Ctrl+A” and “Click File”.
+- **Run levels** — Choose **Auto clicks**, restart Scubadive and confirm the setting stays. Try “Click File”. The menu should open once without approval. “Type Reef” should still pause. Choose **Run automatically** and try “Type Reef” again. It should run without approval. Try “Press Alt+F4” and confirm it still asks.
+- **Capture** — Start a task and watch the review panel while Scubadive reads the screen. With Windows 10 2004 or later, the panel and cursor stay visible and the task still succeeds.
+- **Takeover** — Choose **Review each step**, start “Click File” and move the mouse while the step is shown. The panel should say Paused and nothing should be clicked. Choose **Resume** and confirm Scubadive looks again. Press Esc twice during another task and confirm the dive ends.
+- **Corrections** — With a vision model, pause a task, press Ctrl+Alt+Space, type a correction and choose **Resume**. The next step should follow it.
+- **Voice** — Hold Ctrl+Alt+Space, say “Type Hello” and release. Check the editable transcript. It must not start a task by itself unless **Run voice requests at once** is on. With a model, ask a question by voice and confirm the answer is read aloud.
+- **Open an app** — Try “Open Notepad” and approve the four inputs together. Notepad should open.
 - **Failure paths** — With microphone access denied, check that typed requests remain available. Try an absent label and an ambiguous label. Neither should produce a click.
 
 The source launcher uses pythonw. Run from PowerShell for console diagnostics. Never attach private screenshots, recordings, provider credentials or command history to a bug report.

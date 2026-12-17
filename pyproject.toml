@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scubadive"
-version = "0.2.0"
-description = "A voice and screen assistant with step-by-step desktop control"
+version = "0.3.0"
+description = "A voice and screen assistant that sees your screen and acts with its own cursor"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11,<3.15"

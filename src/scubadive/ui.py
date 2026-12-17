@@ -3,7 +3,16 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, Qt, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QPoint,
+    QPointF,
+    QPropertyAnimation,
+    QRectF,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import (
     QColor,
     QCursor,
@@ -210,6 +219,9 @@ class Panel(QWidget):
 
     def fit(self):
         self.ensurePolished()
+        # Widgets that were just shown or hidden post layout requests. Handle them first,
+        # or the window keeps the minimum height of the previous layout.
+        QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
         self.body.invalidate()
         self.layout().invalidate()
         self.layout().activate()

@@ -501,3 +501,10 @@ def test_settle_gives_up_on_animation(window, timers, monkeypatch):
         count += 1
     done.assert_called_once()
     assert count == 6
+
+
+def test_panel_fits_after_switching_tabs(window, app):
+    for mode in ("control", "practice", "guide", "practice", "control"):
+        window.select(mode)
+        app.processEvents()
+        assert window.height() == window.layout().totalHeightForWidth(window.width()), mode
