@@ -4,11 +4,11 @@
 
 # Scubadive
 
-Scubadive is an open-source Windows desktop assistant. Say or type `Show File` to highlight a menu, or `Click File` to open it. You can review clicks or [let them run automatically](#automatic-clicks). Built-in commands use local English text recognition. **No account, API key or AI model required.**
+Scubadive is an open-source Windows desktop assistant. Say or type what you want and it points the way or does it for you, with its own cursor, while you watch. Move the mouse to take over at any time. Built-in commands such as `Click File`, `Press Ctrl+S` or `Open Notepad` work offline with Windows accessibility data and local English text recognition. **No account, API key or AI model required.** Add a local or hosted vision model for natural-language tasks.
 
-![With Click automatically turned on, Scubadive finds Bookmark, marks the target and clicks it. The dive log confirms the save.](docs/demo.gif)
+![With Auto clicks chosen, Scubadive finds Bookmark, glides its cursor to the target and clicks it. The dive log confirms the save.](docs/demo.gif)
 
-*Control mode with a sample dive log, recorded on an isolated X11 desktop using the local text recognizer. The Windows version also includes speech input and a global shortcut.*
+*Control mode with a sample dive log, recorded on an isolated X11 desktop using the local text recognizer. The Windows version also includes accessibility lookup, speech input and a global shortcut.*
 
 ## Get started on Windows
 
@@ -16,27 +16,51 @@ Scubadive is an open-source Windows desktop assistant. Say or type `Show File` t
 2. **Practice.** Open **Scubadive** from Start. Choose **Try task**, **Approve text**, then **Approve click**. Only the [built-in practice log](docs/practice.png) changes.
 3. **Try a real task.** Open a blank Notepad document on your **primary monitor**. In **Control**, enter `Type Hello`, choose **Review action**, then click inside Notepad during the three-second countdown. Check the preview and choose **Approve once**. Look for `Hello` in Notepad.
 
-## Automatic clicks
+## Choose how much runs on its own
 
-In **Control**, check **Click automatically** once. Enter a command such as `Click File`, select **Start task** and focus the target window during the countdown. Scubadive briefly marks each target and clicks it without asking. Typing, key presses and scrolling still require **Approve once**.
+In **Control**, pick a run level. Scubadive remembers it for your user account.
 
-Automatic clicks start off. Scubadive remembers the setting for your user account across restarts, including when you switch between built-in commands and a vision model such as Ollama. Clear the checkbox to review every click again. Practice and Guide stay manual.
+| Run level | What happens |
+| --- | --- |
+| **Review each step** (default) | Every input waits for **Approve once**. |
+| **Auto clicks** | Clicks, double clicks and right clicks run after the cursor reaches the target. Typing, keys, shortcuts and scrolling still ask. |
+| **Run automatically** | Every step runs on its own, like a live session. |
 
-**Stay nearby.** A mistaken click can submit a form or delete data. Press **Ctrl+Alt+Space** to stop a live task or bring back the panel. After the countdown, **Esc**, any other key, scrolling or a click outside the Control panel also stops the task. The other application still receives that input. **Stop** discards pending steps. It cannot undo a completed action.
+At every level, Scubadive stops and asks before a step that the model marks as sending, posting, deleting, buying or changing account settings, and before `Alt+F4`, `Ctrl+W`, `Ctrl+Q`, `Ctrl+Enter` and `Shift+Delete`. Shortcuts that open the Run dialog, Task Manager or the lock screen are never sent. Guide never sends input.
+
+Scubadive's cursor glides to each target so you can follow along. Choose **Slow**, **Normal** or **Fast cursor** to set how long it takes. On Windows, Scubadive's own panels and cursor are kept out of screenshots, so they stay visible while it looks and acts.
+
+## Take over, correct and end
+
+- **Take over.** Move the mouse, click, scroll or press a key and Scubadive pauses before the next step. The application still receives your input. Choose **Resume** and Scubadive looks at the screen again before it continues.
+- **Correct it.** While paused, press **Ctrl+Alt+Space**, type or say what should change, then choose **Resume**. With a vision model, the correction goes into the next request.
+- **End the dive.** Press **Esc** twice, or choose **End**. **Stop** ends the current task. Neither can undo a completed action.
+
+**Stay nearby.** A mistaken click can submit a form or delete data. Watch the task and verify the result.
+
+## Dives and follow-ups
+
+With a vision model, finished tasks stay in the current dive. Ask a follow-up such as “Now save it as Reef” and the model receives up to six earlier tasks and their answers. Choose **End dive**, switch tabs or close Scubadive to forget them.
 
 ## What can I say or type?
 
 | Mode | Example | Result |
 | --- | --- | --- |
 | Practice | `Save a note: Turtle at 12 m` or `Clear note` | Rehearse approvals without capturing the screen or sending desktop input. |
-| Guide | `Show File` or `Find Save as` | Highlight one visible label. You can click through the ring. |
-| Control | `Click File` | Left-click a label after approval or automatically if enabled. |
-| Control | `Type Hello` or `Press Tab` | Send printable text or one key to the focused app. |
+| Guide | `Show File` or `Find Save as` | Highlight one visible label. Click it yourself. |
+| Control | `Click File`, `Double click Report` or `Right click Desktop` | Click a control by its name. |
+| Control | `Type Hello`, `Press Tab` or `Press Ctrl+S` | Send text, one key or one shortcut to the focused app. |
 | Control | `Scroll down` or `Scroll up` | Scroll three ticks at the center of the primary display. |
+| Control | `Open Notepad` | Open Start, search and launch the top result as one reviewed step. |
 
-Select **Mic** to speak. Choose **Finish recording** or wait up to 15 seconds, then edit the transcript before submitting. See [Windows troubleshooting](docs/windows.md#troubleshooting) for microphone, shortcut and launch issues.
+Without a model, give one literal command at a time. Scubadive looks up the name through Windows accessibility first, then reads the screen with Tesseract. Supported keys include Enter, Tab, Space, Backspace, Delete, the arrows, Home, End, Page Up, Page Down, Esc, Win and F1 to F12. Shortcuts combine Ctrl, Alt, Shift or Win with one key. Labels must be unique. Try a longer label for repeated text.
 
-Without a model, give one literal command at a time. Supported keys include Enter, Tab, Space, Backspace, the arrows and Esc. Tesseract looks for whole words on one line and rejects duplicate matches. Try a longer unique label for repeated text. Small or stylized labels can be hard to read because the longest screen edge is sampled at up to 1440 pixels.
+## Talk to Scubadive
+
+- **Hold Ctrl+Alt+Space** and speak, then release. This works mid-task too, and pauses the task first.
+- Or select **Mic**, then **Finish recording**. Recording stops after 15 seconds.
+
+Transcripts appear in the request field for you to check. Turn on **Run voice requests at once** to start them right away instead. When a request came by voice, **Read answers aloud** speaks the final answer with the offline Windows voice. See [Windows troubleshooting](docs/windows.md#troubleshooting) for microphone, shortcut and launch issues.
 
 ## Use Ollama
 
@@ -44,9 +68,9 @@ For natural-language tasks, install [Ollama](https://ollama.com/download/windows
 
 1. Start Ollama and open **Scubadive with Ollama** from the Windows Start menu. From source, double-click **Start with Ollama.cmd**.
 2. Choose a model if prompted. Scubadive queries `127.0.0.1:11434`, checks for vision support and uses Windows speech. This shortcut ignores provider environment variables.
-3. In **Guide**, ask “Where is the Start button?” with the taskbar visible. Follow the marker, then choose **Next step** to send an updated screen.
+3. In **Guide**, ask “Where is the Start button?” with the taskbar visible. Click the marked control and Scubadive shows the next step on its own. **Next step** works too.
 
-In **Control**, the planner receives a fresh screen after each input. With automatic clicks enabled, it can click several targets in sequence without pausing for approval. A task ends on a final answer, rejection, error, interruption or after eight steps. Models can make mistakes. Watch the task and verify the result.
+In **Control**, the model receives the task, its earlier steps, any corrections, a fresh screenshot and up to 80 visible controls with their names and positions. It can answer with one step or a short sequence of up to three, such as clicking a field, typing and pressing Enter. Only the first step in a sequence may target the screen. Scubadive waits for the screen to settle before it looks again. A task ends on a final answer, rejection, error, **End**, or after 20 inputs. Models can make mistakes. Watch the task and verify the result.
 
 A large model can take minutes to load. Scubadive allows five minutes between reads from local models and asks Qwen3 on Ollama for JSON with thinking off. If a request times out, check `ollama ps` and available memory.
 
@@ -69,10 +93,11 @@ Custom endpoints use only `SCUBADIVE_API_KEY` when supplied and require HTTPS ex
 
 ## Privacy and limits
 
-- **Local by default.** Scubadive processes speech and screenshots locally by default and does not save task logs, recordings or screenshots to disk.
-- **Check where your screen goes.** With a vision model enabled, starting Guide or Control sends the **entire primary screen**, task and step history to the configured server **before the first action**. Close private windows and notifications first. A configured speech model receives the recorded audio even in Practice. Providers may retain data. Stopping cannot recall requests.
+- **Local by default.** Scubadive processes speech, screenshots and accessibility data locally by default and does not save task logs, recordings or screenshots to disk.
+- **Check where your screen goes.** With a vision model enabled, starting Guide or Control sends the **entire primary screen**, the names of visible controls, the task, its steps, corrections and earlier tasks in the dive to the configured server **before the first action**. Close private windows and notifications first. A configured speech model receives the recorded audio even in Practice. Providers may retain data. Stopping cannot recall requests.
 - **Use a regular desktop account.** Avoid elevated windows, terminals, passwords, purchases and sensitive tasks. Scubadive sends real desktop input. Screen content can mislead a model.
-- **Keep the target in focus.** During Control, Scubadive watches for manual input without logging keystrokes. It checks focus and visual changes before acting. Animations may cause a stop, and small changes can go undetected.
+- **What Scubadive watches.** During Control, it watches for manual input to pause the task, without logging keystrokes. In Guide, it watches only for a click near the marker. It checks focus and visual changes before acting. Animations may cause a stop, and small changes can go undetected.
+- **One display.** Scubadive sees and acts on the primary display only.
 
 ## Contribute
 

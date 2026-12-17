@@ -9,6 +9,7 @@ import ctypes
 import os
 import re
 from ctypes import wintypes
+from threading import Event, Lock
 
 ROLES = {
     50000: "button",
@@ -39,11 +40,18 @@ def words(text):
     return re.findall(r"\w+", text.casefold())
 
 
+# comtypes writes its generated wrapper to disk on first use. Two threads must not
+# generate it at the same time.
+GENERATE = Lock()
+WARMED = Event()
+
+
 def automation():
     """Create the UI Automation client. Generates the comtypes wrapper on first use."""
     import comtypes.client
 
-    module = comtypes.client.GetModule("UIAutomationCore.dll")
+    with GENERATE:
+        module = comtypes.client.GetModule("UIAutomationCore.dll")
     try:
         uia = comtypes.client.CreateObject(module.CUIAutomation8, interface=module.IUIAutomation2)
         # Unresponsive applications must not hold up the next step for long.
@@ -157,7 +165,10 @@ def failure(error):
 
 
 def warm():
-    """Generate the comtypes wrapper ahead of the first step. Run in a thread."""
+    """Generate the comtypes wrapper ahead of the first step, once. Run in a thread."""
+    if WARMED.is_set():
+        return
+    WARMED.set()
     import comtypes
 
     try:

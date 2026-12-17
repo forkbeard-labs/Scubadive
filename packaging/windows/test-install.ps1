@@ -33,7 +33,12 @@ for ($i = 0; $i -lt 40; $i++) {
 if ($app.HasExited -or $app.MainWindowTitle -ne 'Scubadive' -or !$app.Responding) {
     throw 'The installed application did not open a responsive window'
 }
-$app.CloseMainWindow()
-if (!$app.WaitForExit(5000)) { throw 'The installed app did not exit' }
+$app.CloseMainWindow() | Out-Null
+if (!$app.WaitForExit(5000)) {
+    # Say whether shutdown is slow or stuck before failing.
+    $exited = $app.WaitForExit(25000)
+    $windows = (Get-Process -Id $app.Id -ErrorAction SilentlyContinue).MainWindowTitle
+    throw "The installed app did not exit within 5 s (exited within 30 s: $exited, main window: '$windows')"
+}
 Invoke-CheckedProcess (Join-Path $target 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 if (Test-Path $exe) { throw 'Uninstall left the program in place' }
