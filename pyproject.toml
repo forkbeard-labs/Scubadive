@@ -24,7 +24,7 @@ dependencies = [
 scubadive = "scubadive.app:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.11"]
+dev = ["pytest>=8", "ruff>=0.11", "openai>=3"]
 packaging = [
     "pyinstaller>=6.15,<7",
 ]

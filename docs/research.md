@@ -31,7 +31,7 @@ No OpenAI application binaries, private interfaces, proprietary prompts, models,
 
 | Sees the whole desktop | Every display is captured into one image, with mixed display scaling mapped per display. |
 
-Not implemented: true video input, which public realtime APIs accept only as still images, and parallel or background cursors. Live mode is built to the published OpenAI Realtime protocol and was tested against a local stand-in server, not the live service. Without it, hands-free recognition uses the older offline Windows dictation engine. The speed of a local model will not match OpenAI's reported figures.
+Not implemented: true video input, which public realtime APIs accept only as still images, and parallel or background cursors. Live mode's events are checked against the official OpenAI Python SDK's Realtime models and whole sessions run against a local stand-in server, but it has not been run against the live service. Without it, hands-free recognition uses the older offline Windows dictation engine. The speed of a local model will not match OpenAI's reported figures.
 
 ## Design
 

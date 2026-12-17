@@ -97,7 +97,7 @@ uv run --locked --python 3.12 python -m scubadive
 
 Provide `OPENAI_API_KEY` through your environment. Scubadive connects to the Realtime WebSocket at the same base URL and sends a new screenshot of every display at most once a second while the model is working and the screen is changing. With Hands-free on, your microphone streams to the provider for the whole dive. Use headphones so the model does not hear itself. API fees apply.
 
-Live mode follows the published OpenAI Realtime protocol. It has been tested against a local stand-in server and on CI desktops, not yet against the live service.
+Live mode follows the OpenAI Realtime protocol. Tests check every event it sends or reads against the official OpenAI Python SDK's models and run whole sessions against a local stand-in server, including on a Windows desktop in CI. It has not yet been run against the live service.
 
 <details>
 <summary>Configure an OpenAI-compatible vision or speech server manually</summary>
