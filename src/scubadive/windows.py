@@ -7,7 +7,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QTimer
+from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QProcess, QTimer, Signal
 
 from .actions import Problem
 
@@ -283,3 +283,54 @@ def speak(text):
     except (OSError, KeyError) as e:
         raise Problem("Windows speech output is unavailable.") from e
     return process
+
+
+# Static script only. Recognized phrases come back one per line as UTF-8. Tests can
+# point SCUBADIVE_LISTEN_WAV at a recording instead of the microphone.
+LISTEN = """
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$out = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Text.UTF8Encoding]::new($false))
+$engine = [System.Speech.Recognition.SpeechRecognitionEngine]::new()
+$engine.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+$file = $env:SCUBADIVE_LISTEN_WAV
+if ($file) { $engine.SetInputToWaveFile($file) }
+else { try { $engine.SetInputToDefaultAudioDevice() } catch { exit 3 } }
+while ($true) {
+    $result = $engine.Recognize([TimeSpan]::FromSeconds(10))
+    if ($result -and $result.Confidence -ge 0.4) {
+        $out.WriteLine($result.Text)
+        $out.Flush()
+    } elseif ($file) { break }
+}
+$engine.Dispose()
+"""
+
+
+class Listener(QObject):
+    """Keep listening with the offline Windows recognizer. Emits each phrase heard."""
+
+    heard = Signal(str)
+    failed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.process = QProcess()
+        self.process.readyReadStandardOutput.connect(self.read)
+        self.process.finished.connect(lambda code, status: self.failed.emit() if code else None)
+
+    def start(self):
+        if self.process.state() == QProcess.NotRunning:
+            args = ["-NoProfile", "-NonInteractive", "-Command", LISTEN]
+            self.process.start(str(powershell()), args)
+
+    def read(self):
+        while self.process.canReadLine():
+            text = " ".join(bytes(self.process.readLine()).decode("utf-8", "replace").split())
+            if 0 < len(text) <= 500:
+                self.heard.emit(text)
+
+    def stop(self):
+        if self.process.state() != QProcess.NotRunning:
+            self.process.kill()
+            self.process.waitForFinished(2000)

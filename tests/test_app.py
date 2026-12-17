@@ -559,3 +559,67 @@ def test_a_screen_that_keeps_changing_is_reported(window, timers, monkeypatch):
     window.settle(Mock(), polls=3)
     drain(timers)
     assert window.context() == {"screen": "changing"}
+
+
+def hands_free(window):
+    # The real listener needs Windows speech. Any truthy listener enables spoken replies.
+    window.listener = Mock()
+    window.speak = Mock()
+    return window.speak
+
+
+def test_hands_free_commands_steer_a_running_task(window, timers):
+    guard = running(window)
+    spoken = hands_free(window)
+    window.propose(frame(), (Action("click", "Open the menu", 20, 10),))
+    spoken.assert_called_with("Open the menu Say go ahead, or stop.")
+    window.heard_live("Stop.")
+    assert window.paused and window.pending is None
+    spoken.assert_called_with("Paused.")
+    window.observe = Mock()
+    window.heard_live("Keep going")
+    assert not window.paused
+    drain(timers)
+    window.observe.assert_called_once()
+    window.guard = guard  # A real look would start a new guard.
+    window.propose(frame(), (Action("click", "Open the menu", 20, 10),))
+    window.heard_live("Go ahead")
+    drain(timers)
+    guard.send.assert_called_once()
+
+
+def test_a_spoken_correction_replans_without_pausing(window, timers):
+    guard = running(window)
+    hands_free(window)
+    window.propose(frame(), (Action("click", "Open", 20, 10),))
+    window.observe = Mock()
+    window.heard_live("Use the second folder")
+    assert window.corrections == ["Use the second folder"]
+    assert window.pending is None and not window.paused
+    drain(timers)
+    window.observe.assert_called_once()
+    guard.send.assert_not_called()
+
+
+def test_hands_free_needs_the_wake_word_between_tasks(window, timers):
+    window.select("control")
+    hands_free(window)
+    window.heard_live("What time is the meeting")
+    assert window.edit.text() == "" and window.task is None
+    window.heard_live("Scuba, open Notepad")
+    assert window.edit.text() == "open Notepad" and window.task is None
+    window.run_voice.setChecked(True)
+    window.heard_live("Scubadive type Hello")
+    assert window.task == "type Hello" and window.spoken
+
+
+def test_hands_free_ignores_its_own_voice_and_can_end(window, timers):
+    running(window)
+    hands_free(window)
+    window.quiet_until = float("inf")
+    window.heard_live("Stop")
+    assert not window.paused
+    window.quiet_until = 0
+    window.session = [{"task": "Earlier", "result": "Done"}]
+    window.heard_live("End the dive")
+    assert window.task is None and window.session == []

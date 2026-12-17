@@ -1,5 +1,6 @@
 """Qt application. Only the GUI thread owns tasks, approvals and screen capture."""
 
+import re
 import sys
 import time
 from threading import Thread
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLineEdit,
@@ -19,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import desktop
-from .actions import MAX_STEPS, POINTER, SENDABLE, Problem, Stale, local
+from .actions import MAX_STEPS, POINTER, SENDABLE, Problem, Stale, local, words
 from .provider import Provider, ollama_models
 from .ui import (
     Marker,
@@ -51,6 +53,12 @@ SESSION_MEMORY = 6
 ESC_WINDOW = 1.5
 RETRIES = 2
 TAKEOVER = "Move the mouse or press Esc to take over. Esc twice ends the dive."
+# Hands-free phrases. Approval needs more than a bare "yes" from a nearby conversation.
+SAY_END = {"end", "end the dive", "end dive", "cancel", "cancel that", "never mind"}
+SAY_APPROVE = {"go ahead", "do it", "approve", "approve it", "yes do it", "run it"}
+SAY_RESUME = {"continue", "resume", "go on", "keep going", "go ahead"}
+SAY_PAUSE = {"stop", "pause", "hold on", "wait", "wait a second"}
+WAKE = re.compile(r"^\s*scuba(\s*dive)?\b[\s,.:;!?-]*", re.IGNORECASE)
 
 
 class Assistant(Panel):
@@ -66,6 +74,9 @@ class Assistant(Panel):
         )
         self.generation = 0
         self.guard = self.watch = self.pending = self.recorder = self.voice = None
+        self.listener = None
+        self.quiet_until = 0.0
+        self.screen_note = ""
         self.task = None
         self.history, self.corrections, self.session = [], [], []
         self.paused = self.push = self.spoken = False
@@ -171,18 +182,24 @@ class Assistant(Panel):
         self.body.addWidget(self.options)
 
         self.voice_options = QWidget()
-        voice = QHBoxLayout(self.voice_options)
+        voice = QGridLayout(self.voice_options)
         voice.setContentsMargins(0, 0, 0, 0)
+        voice.setHorizontalSpacing(16)
         self.run_voice = QCheckBox("Run voice requests at once")
         self.run_voice.setChecked(self.settings.value("voice/runAtOnce", False, type=bool))
         self.run_voice.toggled.connect(lambda on: self.remember("voice/runAtOnce", on))
-        voice.addWidget(self.run_voice)
+        voice.addWidget(self.run_voice, 0, 0)
         self.read_aloud = QCheckBox("Read answers aloud")
         self.read_aloud.setChecked(self.settings.value("voice/speak", True, type=bool))
         self.read_aloud.toggled.connect(lambda on: self.remember("voice/speak", on))
         self.read_aloud.setVisible(sys.platform == "win32")
-        voice.addWidget(self.read_aloud)
-        voice.addStretch()
+        voice.addWidget(self.read_aloud, 0, 1)
+        self.hands_free = QCheckBox("Hands-free: keep listening")
+        self.hands_free.setChecked(self.settings.value("voice/handsFree", False, type=bool))
+        self.hands_free.toggled.connect(self.set_hands_free)
+        self.hands_free.setVisible(sys.platform == "win32")
+        voice.addWidget(self.hands_free, 1, 0, 1, 2)
+        voice.setColumnStretch(2, 1)
         self.body.addWidget(self.voice_options)
 
         self.notice = label("", "tag")
@@ -235,6 +252,12 @@ class Assistant(Panel):
             if ai
             else "Screen stays on device"
         )
+        self.screen_note = screen
+        self.update_listener()
+        self.idle()
+        self.edit.setFocus()
+
+    def update_privacy(self):
         voice = (
             "Mic → " + self.provider.host
             if self.provider.voice
@@ -242,9 +265,9 @@ class Assistant(Panel):
             if sys.platform == "win32"
             else "Text input"
         )
-        self.privacy.setText(f"{screen}   ·   {voice}")
-        self.idle()
-        self.edit.setFocus()
+        if self.listener:
+            voice += ", listening"
+        self.privacy.setText(f"{self.screen_note}   ·   {voice}")
 
     def headline(self):
         if self.mode == "practice":
@@ -298,6 +321,82 @@ class Assistant(Panel):
             )
         else:
             self.go.setText("Try task" if self.mode == "practice" else "Start guide")
+
+    # Hands-free voice: an opt-in, continuous Windows recognizer for the whole dive.
+
+    def set_hands_free(self, on):
+        self.remember("voice/handsFree", on)
+        self.update_listener()
+        self.fit()
+
+    def update_listener(self):
+        wanted = sys.platform == "win32" and self.hands_free.isChecked() and self.mode != "practice"
+        if wanted and not self.listener:
+            from .windows import Listener
+
+            self.listener = Listener()
+            self.listener.heard.connect(self.heard_live)
+            self.listener.failed.connect(self.listener_failed)
+            self.listener.start()
+        elif not wanted and self.listener:
+            self.listener.stop()
+            self.listener = None
+        self.update_privacy()
+
+    def listener_failed(self):
+        self.listener = None
+        self.hands_free.setChecked(False)
+        self.say("Hands-free listening stopped. Check the microphone and speech settings.", True)
+
+    def heard_live(self, text):
+        """Act on a phrase from hands-free listening."""
+        if self.mode == "practice" or self.speaking():
+            return
+        phrase = " ".join(words(text))
+        if not phrase:
+            return
+        if phrase in SAY_END:
+            self.end()
+            self.talk("Dive ended.")
+        elif self.pending and phrase in SAY_APPROVE:
+            self.approve()
+        elif self.paused and phrase in SAY_RESUME:
+            self.resume()
+        elif self.task and not self.paused and phrase in SAY_PAUSE:
+            self.pause()
+        elif self.task:
+            # A spoken correction steers the task without stopping it. Whatever was
+            # planned without it is dropped, and Scubadive looks again.
+            self.corrections = [*self.corrections, text][-4:]
+            if self.paused:
+                self.resume()
+            else:
+                self.halt()
+                self.review.present(
+                    self.status_heading(), f"Heard “{text}”. Looking again…", hint=TAKEOVER
+                )
+                self.settle(self.observe)
+        else:
+            # Between tasks, only a request addressed to Scubadive counts.
+            request = WAKE.sub("", text, count=1).strip() if WAKE.match(text) else ""
+            if not request:
+                return
+            self.heard = request
+            self.edit.setText(request)
+            if self.run_voice.isChecked():
+                self.submit()
+            else:
+                self.show_panel("Check the request, then start it.")
+
+    def talk(self, text):
+        """Speak when hands-free is on, so a conversation needs no screen."""
+        if self.listener:
+            self.speak(text)
+
+    def speaking(self):
+        return (self.voice is not None and self.voice.poll() is None) or (
+            time.monotonic() < self.quiet_until
+        )
 
     def idle(self):
         title, description = self.headline()
@@ -388,7 +487,7 @@ class Assistant(Panel):
         if self.task and self.provider.model and self.mode != "practice":
             self.session = [*self.session, {"task": self.task, "result": message}]
             self.session = self.session[-SESSION_MEMORY:]
-        spoken = self.spoken
+        spoken = self.spoken or self.listener
         self.reset()
         self.edit.clear()
         self.show_panel(message)
@@ -429,6 +528,9 @@ class Assistant(Panel):
     def closeEvent(self, event):
         self.end_session()
         self.quiet()
+        if self.listener:
+            self.listener.stop()
+            self.listener = None
         super().closeEvent(event)
 
     # Takeover
@@ -455,6 +557,7 @@ class Assistant(Panel):
             # Listen a moment longer so a second Esc can end the dive.
             self.guard = guard
             self.later(int(ESC_WINDOW * 1000), self.close_guard)
+        self.talk("Paused.")
         self.review.present(
             "PAUSED   /   YOU HAVE CONTROL",
             "Nothing else runs until you resume. Scubadive looks at the screen again first.",
@@ -629,6 +732,8 @@ class Assistant(Panel):
             self.voice = speak(text)
         except Problem:
             self.voice = None
+        # Our own voice can reach the microphone. Ignore what is heard meanwhile.
+        self.quiet_until = time.monotonic() + 1.2 + 0.07 * len(text)
 
     def quiet(self):
         if self.voice:
@@ -834,6 +939,8 @@ class Assistant(Panel):
             hint=TAKEOVER if self.mode == "control" else "",
         )
         self.set_panel()
+        if not automatic and self.listener:
+            self.talk(f"{first.message} Say go ahead, or stop.")
         glide, dwell = self.cursor_timing()
         if first.points:
             x, y = frame.target(first)

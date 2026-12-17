@@ -172,3 +172,33 @@ def test_accessibility_reads_the_taskbar_from_a_plain_process():
     buttons = [e for e in result.get("found", []) if e["role"] == "button"]
     assert buttons, (result, reader.stderr[-800:])
     assert all(isinstance(e["x"], int) and isinstance(e["y"], int) for e in buttons)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows speech recognition only")
+def test_hands_free_listener_hears_a_phrase(tmp_path):
+    import os
+    import subprocess
+
+    audio = tmp_path / "phrase.wav"
+    synthesize = """
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+$voice.SetOutputToWaveFile('phrase.wav')
+$voice.Speak('Hello world')
+$voice.Dispose()
+"""
+    subprocess.run(
+        [str(windows.powershell()), "-NonInteractive", "-NoProfile", "-Command", synthesize],
+        cwd=tmp_path,
+        timeout=30,
+        check=True,
+    )
+    result = subprocess.run(
+        [str(windows.powershell()), "-NoProfile", "-NonInteractive", "-Command", windows.LISTEN],
+        env={**os.environ, "SCUBADIVE_LISTEN_WAV": str(audio)},
+        capture_output=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr.decode(errors="replace")[-800:]
+    assert "hello" in result.stdout.decode("utf-8").lower()
