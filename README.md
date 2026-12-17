@@ -48,10 +48,10 @@ With a vision model, finished tasks stay in the current dive. Ask a follow-up su
 | --- | --- | --- |
 | Practice | `Save a note: Turtle at 12 m` or `Clear note` | Rehearse approvals without capturing the screen or sending desktop input. |
 | Guide | `Show File` or `Find Save as` | Highlight one visible label. Click it yourself. |
-| Control | `Click File`, `Double click Report` or `Right click Desktop` | Click a control by its name. |
+| Control | `Click File`, `Double click Report` or `Right click Recycle Bin` | Click a control by its name. |
 | Control | `Type Hello`, `Press Tab` or `Press Ctrl+S` | Send text, one key or one shortcut to the focused app. |
 | Control | `Scroll down` or `Scroll up` | Scroll three ticks at the center of the primary display. |
-| Control | `Open Notepad` | Open Start, search and launch the top result as one reviewed step. |
+| Control | `Open Notepad` | Open Start, search and launch the top result. One approval covers all four inputs. |
 
 Without a model, give one literal command at a time. Scubadive looks up the name through Windows accessibility first, then reads the screen with Tesseract. Supported keys include Enter, Tab, Space, Backspace, Delete, the arrows, Home, End, Page Up, Page Down, Esc, Win and F1 to F12. Shortcuts combine Ctrl, Alt, Shift or Win with one key. Labels must be unique. Try a longer label for repeated text.
 

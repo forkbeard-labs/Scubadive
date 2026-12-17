@@ -161,7 +161,12 @@ LAST_ERROR = ""
 def failure(error):
     """Keep only a short description for diagnostics, never the traceback."""
     global LAST_ERROR
-    LAST_ERROR = f"{type(error).__name__}: {error}"[:300]
+    frame, where = error.__traceback__, ""
+    while frame:
+        if frame.tb_frame.f_code.co_filename == __file__:
+            where = f" in {frame.tb_frame.f_code.co_name} line {frame.tb_lineno}"
+        frame = frame.tb_next
+    LAST_ERROR = f"{type(error).__name__}{where}: {error}"[:300]
 
 
 def warm():

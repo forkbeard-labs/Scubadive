@@ -150,39 +150,38 @@ def test_windows_speech_output_runs():
     assert result.returncode in (0, 3), result.stderr.decode(errors="replace")
 
 
+READ_ELEMENTS = """
+import json, sys, time
+from scubadive import access
+for _ in range(40):
+    found = access.elements(4000, 4000, int(sys.argv[1]))
+    if any(e["name"] == "Snorkeling" for e in found):
+        break
+    time.sleep(0.25)
+print(json.dumps({"found": found, "error": access.LAST_ERROR}))
+"""
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows UI Automation only")
 def test_accessibility_finds_a_button_in_another_window():
+    import json
     import subprocess
-    import time
     from pathlib import Path
-    from threading import Thread
-
-    from scubadive import access
 
     fixture = Path(__file__).parents[1] / "tools" / "desktop_smoke.py"
-    # The test session uses Qt's offscreen platform, so the window comes from a child.
+    # The test session runs Qt offscreen, so both the window and the reader get their
+    # own processes, as in the app.
     child = subprocess.Popen(
         [sys.executable, str(fixture), "--target"], stdout=subprocess.PIPE, text=True
     )
     try:
-        hwnd = int(child.stdout.readline().split()[0])
-
-        def read():
-            # Like the app, read from a fresh worker thread with its own apartment.
-            found = []
-            worker = Thread(target=lambda: found.extend(access.elements(4000, 4000, hwnd)))
-            worker.start()
-            worker.join(10)
-            return found
-
-        # A brand-new Qt window needs a moment before its accessibility provider answers.
-        for _ in range(40):
-            found = read()
-            names = {(e["name"], e["role"]) for e in found}
-            if ("Snorkeling", "button") in names:
-                break
-            time.sleep(0.25)
-        assert ("Snorkeling", "button") in names, access.LAST_ERROR or found[:10]
+        hwnd = child.stdout.readline().split()[0]
+        reader = subprocess.run(
+            [sys.executable, "-c", READ_ELEMENTS, hwnd], capture_output=True, text=True, timeout=60
+        )
+        result = json.loads(reader.stdout or "{}")
+        names = {(e["name"], e["role"]) for e in result.get("found", [])}
+        assert ("Snorkeling", "button") in names, (result, reader.stderr[-800:])
     finally:
         child.kill()
         child.wait(5)
