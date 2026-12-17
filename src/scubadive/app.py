@@ -49,6 +49,7 @@ SPEEDS = {
     "slow": ("Slow cursor", 600, 300),
     "normal": ("Normal cursor", 300, 150),
     "fast": ("Fast cursor", 120, 60),
+    "instant": ("Instant cursor", 0, 30),
 }
 SESSION_MEMORY = 6
 ESC_WINDOW = 1.5
@@ -121,7 +122,11 @@ class Assistant(Panel):
         top.addWidget(icon)
         top.addWidget(label("Scubadive", "brand", False))
         top.addStretch()
-        self.shortcut = label("", "quiet", False)
+        # Click to switch between Ctrl+Alt+Space and Skydive's Ctrl+Space.
+        self.shortcut = button("", self.switch_shortcut, "subtle")
+        self.shortcut.setToolTip("Change the shortcut")
+        self.shortcut.hide()
+        self.hotkey = None
         top.addWidget(self.shortcut)
         top.addWidget(button("–", self.showMinimized, "subtle"))
         top.addWidget(button("×", self.close, "subtle"))
@@ -312,6 +317,26 @@ class Assistant(Panel):
         if self.provider.model:
             return "Review each step before it runs. Press Esc to take over."
         return "Use one command at a time. Click by label, type, press keys or open an app."
+
+    def switch_shortcut(self):
+        if not self.hotkey:
+            return
+        choice = "ctrl+space" if self.hotkey.choice == "ctrl+alt+space" else "ctrl+alt+space"
+        if self.hotkey.bind(choice):
+            self.remember("general/shortcut", choice)
+        else:
+            # Keep the shortcut that worked rather than leave none.
+            self.hotkey.bind(self.hotkey_previous(choice))
+            self.say(f"{self.hotkey.CHOICES[choice][1]} is taken by another program.", True)
+        self.shortcut.setText(self.hotkey.label)
+
+    def keys(self):
+        if self.hotkey and self.hotkey.registered:
+            return self.hotkey.label.replace(" ", "")
+        return "the shortcut"
+
+    def hotkey_previous(self, choice):
+        return "ctrl+alt+space" if choice == "ctrl+space" else "ctrl+space"
 
     def remember(self, key, value):
         self.settings.setValue(key, value)
@@ -771,7 +796,7 @@ class Assistant(Panel):
         self.review.present(
             "PAUSED   /   YOU HAVE CONTROL",
             "Nothing else runs until you resume. Scubadive looks at the screen again first.",
-            hint="Press Ctrl+Alt+Space to add a correction. Esc twice ends the dive.",
+            hint=f"Press {self.keys()} to add a correction. Esc twice ends the dive.",
             approve="Resume",
             stop="End",
         )
@@ -861,7 +886,7 @@ class Assistant(Panel):
         if push:
             self.review.present(
                 "LISTENING",
-                "Speak now. Release Ctrl+Alt+Space when you finish.",
+                f"Speak now. Release {self.keys()} when you finish.",
                 hint="Up to 15 seconds.",
             )
         else:
@@ -1303,7 +1328,9 @@ def main():
     if sys.platform == "win32":
         from .windows import Hotkey
 
-        hotkey = Hotkey(app, window.summon, window.hold, window.release)
-        window.shortcut.setText("Ctrl + Alt + Space" if hotkey.registered else "Shortcut busy")
+        choice = window.settings.value("general/shortcut", "ctrl+alt+space")
+        window.hotkey = Hotkey(app, window.summon, window.hold, window.release, choice)
+        window.shortcut.setText(window.hotkey.label)
+        window.shortcut.show()
     window.show()
     return app.exec()

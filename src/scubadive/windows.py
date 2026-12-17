@@ -13,7 +13,7 @@ from .actions import Problem
 
 
 class Hotkey(QAbstractNativeEventFilter):
-    """Reserve Ctrl+Alt+Space on the GUI thread without a persistent key listener.
+    """Reserve the launch shortcut on the GUI thread without a persistent key listener.
 
     A tap calls `tap` on release. Holding Space for HOLD seconds calls `hold`, then
     `release` when Space comes up, for push-to-talk.
@@ -21,8 +21,13 @@ class Hotkey(QAbstractNativeEventFilter):
 
     ID = 0x5344
     HOLD = 0.35
+    # MOD_NOREPEAT with Ctrl and Alt, or with Ctrl alone as in Skydive.
+    CHOICES = {
+        "ctrl+alt+space": (0x4003, "Ctrl + Alt + Space"),
+        "ctrl+space": (0x4002, "Ctrl + Space"),
+    }
 
-    def __init__(self, app, tap, hold=None, release=None):
+    def __init__(self, app, tap, hold=None, release=None, choice="ctrl+alt+space"):
         super().__init__()
         self.tap, self.hold, self.release = tap, hold, release
         self.started = None
@@ -30,10 +35,25 @@ class Hotkey(QAbstractNativeEventFilter):
         self.timer = QTimer()
         self.timer.setInterval(40)
         self.timer.timeout.connect(self.poll)
-        self.registered = bool(ctypes.windll.user32.RegisterHotKey(None, self.ID, 0x4003, 0x20))
+        self.registered = False
+        self.choice = choice
+        app.installNativeEventFilter(self)
+        app.aboutToQuit.connect(self.unregister)
+        self.bind(choice)
+
+    def bind(self, choice):
+        """Switch shortcuts. Returns False if another program already owns it."""
+        user = ctypes.windll.user32
         if self.registered:
-            app.installNativeEventFilter(self)
-            app.aboutToQuit.connect(self.unregister)
+            user.UnregisterHotKey(None, self.ID)
+        modifiers = self.CHOICES.get(choice, self.CHOICES["ctrl+alt+space"])[0]
+        self.registered = bool(user.RegisterHotKey(None, self.ID, modifiers, 0x20))
+        self.choice = choice
+        return self.registered
+
+    @property
+    def label(self):
+        return self.CHOICES[self.choice][1] if self.registered else "Shortcut busy"
 
     def nativeEventFilter(self, event_type, message):
         if bytes(event_type) in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
@@ -62,7 +82,9 @@ class Hotkey(QAbstractNativeEventFilter):
 
     def unregister(self):
         self.timer.stop()
-        ctypes.windll.user32.UnregisterHotKey(None, self.ID)
+        if self.registered:
+            ctypes.windll.user32.UnregisterHotKey(None, self.ID)
+            self.registered = False
 
 
 def foreground():

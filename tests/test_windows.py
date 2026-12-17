@@ -202,3 +202,19 @@ $voice.Dispose()
     )
     assert result.returncode == 0, result.stderr.decode(errors="replace")[-800:]
     assert "hello" in result.stdout.decode("utf-8").lower()
+
+
+def test_shortcut_can_switch_to_ctrl_space(monkeypatch):
+    dll = Mock()
+    monkeypatch.setattr(ctypes, "windll", dll, raising=False)
+    dll.user32.RegisterHotKey.return_value = 1
+    hotkey = windows.Hotkey(Mock(), Mock(), Mock(), Mock())
+    assert hotkey.label == "Ctrl + Alt + Space"
+    assert dll.user32.RegisterHotKey.call_args.args[2:] == (0x4003, 0x20)
+    assert hotkey.bind("ctrl+space")
+    dll.user32.UnregisterHotKey.assert_called_once()
+    assert dll.user32.RegisterHotKey.call_args.args[2:] == (0x4002, 0x20)
+    assert hotkey.label == "Ctrl + Space"
+    dll.user32.RegisterHotKey.return_value = 0
+    assert not hotkey.bind("ctrl+alt+space")
+    assert hotkey.label == "Shortcut busy"

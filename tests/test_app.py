@@ -655,3 +655,35 @@ def test_keyboard_only_tasks_leave_the_pointer_alone(window, timers, monkeypatch
     window.propose(frame(), (Action("type", "Write", text="Reef"),))
     drain(timers)
     assert placed == []
+
+
+def test_switching_the_shortcut_is_remembered_and_survives_a_conflict(window):
+    hotkey = window.hotkey = Mock(
+        choice="ctrl+alt+space", registered=True, label="Ctrl + Alt + Space"
+    )
+    hotkey.CHOICES = {
+        "ctrl+alt+space": (0, "Ctrl + Alt + Space"),
+        "ctrl+space": (0, "Ctrl + Space"),
+    }
+
+    def bind(choice):
+        hotkey.choice = choice
+        hotkey.label = hotkey.CHOICES[choice][1]
+        return True
+
+    hotkey.bind.side_effect = bind
+    window.switch_shortcut()
+    assert window.settings.value("general/shortcut") == "ctrl+space"
+    assert window.shortcut.text() == "Ctrl + Space" and window.keys() == "Ctrl+Space"
+    hotkey.bind.side_effect = [False, True]
+    window.switch_shortcut()
+    assert "taken" in window.notice.text()
+    assert window.settings.value("general/shortcut") == "ctrl+space"
+
+
+def test_instant_cursor_jumps_to_the_target(window, timers):
+    running(window)
+    window.speed.setCurrentIndex(window.speed.findData("instant"))
+    window.propose(frame(), (Action("click", "Open", 400, 300),))
+    assert window.marker.isVisible()
+    assert window.cursor_timing() == (0, 30)

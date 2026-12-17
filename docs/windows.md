@@ -21,7 +21,7 @@ To run from PowerShell, install uv if needed with `winget install --exact --id a
 ## Troubleshooting
 
 - **Microphone** — Windows uses System.Speech through Windows PowerShell 5.1. Check microphone access for desktop apps, the default input device and the installed speech language under Windows Settings. Typed input is always available.
-- **Shortcut busy** — Another program has registered Ctrl+Alt+Space. Close the conflicting program and restart Scubadive, or use the panel directly. Push-to-talk and corrections then work only from the panel.
+- **Shortcut busy** — Another program has registered Ctrl+Alt+Space. Click the shortcut in the panel's header to try Ctrl+Space, close the conflicting program and restart Scubadive, or use the panel directly. Push-to-talk and corrections then work only from the panel.
 - **Accessibility** — Built-in commands fall back to text recognition when an application exposes no accessible names or does not answer within 2.5 seconds. Elevated windows do not expose their controls to a normal process.
 - **Spoken answers** — Read aloud uses the default Windows voice and audio output. Check Settings → Time & language → Speech.
 - **Missing runtime DLLs** — If Qt reports a missing Visual C++ runtime, install the [Microsoft Visual C++ x64 runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
