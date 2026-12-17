@@ -128,11 +128,15 @@ def collect(width, height, hwnd):
     uia = automation()
     roots = windows(hwnd)
     found = []
-    for window in roots:
+    for n, window in enumerate(roots):
         try:
             found.extend(read(uia, window, width, height, set(roots)))
         except Exception as e:
-            failure(e)  # Keep what other windows reported.
+            failure(e)
+            if n == 0:
+                # Without the main window, a name could match the wrong control, such as
+                # Search on the taskbar. Fall back to reading the screen instead.
+                return []
     found.sort(key=lambda e: e["role"] == "text")
     return found[:LIMIT]
 

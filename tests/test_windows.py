@@ -151,9 +151,10 @@ def test_windows_speech_output_runs():
 
 
 READ_ELEMENTS = """
-import json
+import ctypes, json
 from scubadive import access
-found = access.elements(10000, 10000)
+taskbar = ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None)
+found = access.elements(10000, 10000, taskbar)
 print(json.dumps({"found": found, "error": access.LAST_ERROR}))
 """
 
