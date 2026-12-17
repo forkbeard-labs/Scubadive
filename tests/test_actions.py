@@ -33,7 +33,7 @@ from scubadive.desktop import Frame
         {"kind": "drag", "x": 1, "y": 1, "to_x": 5, "to_y": 100},
         {"kind": "double_click", "x": 1},
         {"kind": "click", "x": 1, "y": 1, "confirm": "yes"},
-        {"kind": "done", "confirm": True},
+        {"kind": "done", "confirm": "no"},
         {"kind": "wait", "seconds": 5},
     ],
 )
@@ -86,6 +86,8 @@ def test_confirm_flag_marks_a_step_for_review():
     assert action.history()["confirm"] is True
     quiet = validate({**data, "confirm": False}, "control", 10, 10)
     assert not quiet.sensitive and "confirm" not in quiet.history()
+    done = validate({"kind": "done", "message": "Saved", "confirm": True}, "control", 10, 10)
+    assert not done.sensitive
 
 
 def test_new_pointer_actions():
@@ -111,12 +113,13 @@ def test_sequences():
     steps = parse({"steps": [click, typing, enter]}, "control", 10, 10)
     assert [a.kind for a in steps] == ["click", "type", "press"]
     assert parse(click, "control", 10, 10)[0].kind == "click"
+    assert len(parse({"steps": [click, typing], "message": "Name it"}, "control", 10, 10)) == 2
     for bad in (
         {"steps": []},
         {"steps": [click, typing, enter, enter]},
         {"steps": [typing, click]},
         {"steps": [typing, {"kind": "done", "message": "Saved"}]},
-        {"steps": [click], "message": "extra"},
+        {"steps": [click], "note": "extra"},
         {"steps": "click"},
     ):
         with pytest.raises(Problem):

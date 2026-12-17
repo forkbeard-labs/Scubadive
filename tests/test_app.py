@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtCore import QSettings
 from PySide6.QtGui import QImage
 
-from scubadive.actions import MAX_STEPS, Action, Problem
+from scubadive.actions import MAX_STEPS, Action, Problem, Stale
 from scubadive.app import Assistant
 from scubadive.desktop import Frame
 from scubadive.provider import Provider
@@ -508,3 +508,29 @@ def test_panel_fits_after_switching_tabs(window, app):
         window.select(mode)
         app.processEvents()
         assert window.height() == window.layout().totalHeightForWidth(window.width()), mode
+
+
+def test_a_stale_screen_looks_again_before_giving_up(window, timers):
+    guard = running(window)
+    level(window, "all")
+    guard.send.side_effect = Stale("Screen or focus changed. Request a new step.")
+    f = frame()
+    window.observe = lambda: window.propose(f, (Action("click", "Open", 20, 10),))
+    window.observe()
+    drain(timers)
+    assert guard.send.call_count == 3  # The first try and two fresh looks.
+    assert window.task is None and "changed" in window.notice.text()
+    assert window.history == []
+
+
+def test_a_fresh_look_resets_the_retry_count(window, timers):
+    guard = running(window)
+    level(window, "all")
+    guard.send.side_effect = [Stale("Moved"), None, Stale("Moved"), None]
+    f = frame()
+    steps = iter([Action("click", "A", 1, 1)] * 2 + [Action("click", "B", 2, 2)] * 2)
+    window.observe = lambda: window.propose(f, (next(steps, Action("done", "All done")),))
+    window.observe()
+    drain(timers)
+    assert guard.send.call_count == 4
+    assert window.notice.text() == "All done"

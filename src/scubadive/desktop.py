@@ -8,7 +8,7 @@ from threading import Event, Thread
 from PySide6.QtCore import QBuffer, QIODevice, QRect, Qt
 from PySide6.QtGui import QGuiApplication, QImage
 
-from .actions import SENDABLE, Problem, validate
+from .actions import SENDABLE, Problem, Stale, validate
 
 
 def pixels(image):
@@ -78,11 +78,11 @@ class Frame:
             newer.focus,
             newer.image.size(),
         ) or changed(self.image, newer.image, 0.01):
-            raise Problem("Screen or focus changed. Request a new step.")
+            raise Stale("Screen or focus changed. Request a new step.")
         for x, y in action.points:
             area = QRect(x - 22, y - 22, 45, 45).intersected(self.image.rect())
             if changed(self.image.copy(area), newer.image.copy(area), 0.025):
-                raise Problem("The target changed. Request a new step.")
+                raise Stale("The target changed. Request a new step.")
 
 
 def foreground():
@@ -265,7 +265,7 @@ class Guard:
             raise Problem("Input monitoring stopped.")
         focus = foreground()
         if first and frame.focus != focus:
-            raise Problem("Focus changed. Request a new step.")
+            raise Stale("Focus changed. Request a new step.")
         self.sending = True
         self.anchor = None
         points = frame.targets(action)

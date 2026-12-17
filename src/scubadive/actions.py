@@ -77,6 +77,10 @@ class Problem(Exception):
     """Safe to display to the user."""
 
 
+class Stale(Problem):
+    """The screen or focus changed after the step was planned. Nothing was sent."""
+
+
 def plain(value, limit):
     return isinstance(value, str) and 0 < len(value) <= limit and value.isprintable()
 
@@ -173,9 +177,10 @@ def validate(data, mode, width, height):
         raise Problem("Pointing is only available in Guide.")
     data = dict(data)
     if "confirm" in data:
-        if type(data["confirm"]) is not bool or kind == "done":
+        if type(data["confirm"]) is not bool:
             raise Problem("Invalid confirm flag.")
-        if not data["confirm"]:
+        # Nothing to confirm for an answer, a pause or a pointer in Guide.
+        if not data["confirm"] or kind not in SENDABLE:
             del data["confirm"]
     expected = FIELDS[kind] | {"kind", "message"}
     if set(data) - {"confirm"} != expected or not plain(data["message"], 320):
@@ -198,7 +203,7 @@ def validate(data, mode, width, height):
 
 def parse(data, mode, width, height):
     """One action, or {"steps": [...]} with up to three Control actions, as a tuple."""
-    if not (isinstance(data, dict) and set(data) == {"steps"}):
+    if not (isinstance(data, dict) and "steps" in data and set(data) <= {"steps", "message"}):
         return (validate(data, mode, width, height),)
     steps = data["steps"]
     if mode != "control" or not isinstance(steps, list) or not 0 < len(steps) <= MAX_CHUNK:

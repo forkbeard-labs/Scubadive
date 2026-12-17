@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import desktop
-from .actions import MAX_STEPS, POINTER, SENDABLE, Problem, local
+from .actions import MAX_STEPS, POINTER, SENDABLE, Problem, Stale, local
 from .provider import Provider, ollama_models
 from .ui import (
     Marker,
@@ -49,6 +49,7 @@ SPEEDS = {
 }
 SESSION_MEMORY = 6
 ESC_WINDOW = 1.5
+RETRIES = 2
 TAKEOVER = "Move the mouse or press Esc to take over. Esc twice ends the dive."
 
 
@@ -71,6 +72,7 @@ class Assistant(Panel):
         self.heard = ""
         self.escaped = 0.0
         self.last_send = None
+        self.retries = 0
         self.review = Review(self.review_stop, self.review_go)
         self.review.geometry_changed.connect(self.set_panel)
         self.marker = Marker()
@@ -356,6 +358,7 @@ class Assistant(Panel):
         self.halt()
         self.task = None
         self.paused = False
+        self.retries = 0
         self.history, self.corrections = [], []
 
     def end_session(self):
@@ -865,7 +868,22 @@ class Assistant(Panel):
     def dispatch(self, frame, actions, index=0):
         action = actions[index]
         if self.mode == "control" and action.kind in SENDABLE:
-            self.guard.send(frame, action, first=index == 0)
+            try:
+                self.guard.send(frame, action, first=index == 0)
+            except Stale:
+                # Nothing was sent. The screen moved on while the step was planned.
+                if index or self.retries >= RETRIES:
+                    raise
+                self.retries += 1
+                if self.excluded:
+                    self.review.present(
+                        self.status_heading(),
+                        "The screen changed before the step ran. Looking again…",
+                        hint=TAKEOVER,
+                    )
+                self.settle(self.observe)
+                return
+            self.retries = 0
             stamp = self.last_send = object()
             self.later(150, lambda: self.rearm(stamp))
         self.history.append(action.history())
