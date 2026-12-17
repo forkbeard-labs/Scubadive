@@ -38,6 +38,7 @@ def test_mock_vision_and_speech():
             assert p.transcribe(b"testaudio") == "Click File"
             assert p.plan("File", "control", b"pic", 10, 10, [])[0].x == 5
             p.plan("File", "control", b"pic", 10, 10, [], {"corrections": ["Use the other one"]})
+            p.plan("File", "control", b"now", 10, 10, [{"kind": "wait"}], None, b"was")
             with pytest.raises(Problem, match="Guide"):
                 p.plan("File", "guide", b"pic", 10, 10, [])
         finally:
@@ -51,6 +52,13 @@ def test_mock_vision_and_speech():
     assert json.loads(content[0]["text"]) == {"task": "File", "history": []}
     corrected = json.loads(json.loads(requests[2][1])["messages"][1]["content"][0]["text"])
     assert corrected["corrections"] == ["Use the other one"]
+    compared = json.loads(requests[3][1])["messages"][1]["content"]
+    images = [part["image_url"] for part in compared if part["type"] == "image_url"]
+    assert [i["url"] for i in images] == [
+        "data:image/jpeg;base64,d2Fz",
+        "data:image/jpeg;base64,bm93",
+    ]
+    assert images[0]["detail"] == "low" and "detail" not in images[1]
 
 
 def test_ollama_discovery_and_vision_request(monkeypatch):

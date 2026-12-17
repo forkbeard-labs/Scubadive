@@ -55,6 +55,15 @@ class Frame:
             raise Problem("Could not encode the screen.")
         return bytes(buf.data())
 
+    def thumbnail_jpeg(self, size=720, quality=60):
+        """A small copy for context, such as the screen before the last step."""
+        small = fit(self.image, size)
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        if not small.save(buf, "JPEG", quality):
+            raise Problem("Could not encode the screen.")
+        return bytes(buf.data())
+
     def point(self, x, y):
         """Image pixel to physical desktop pixel."""
         return (

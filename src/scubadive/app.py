@@ -73,6 +73,8 @@ class Assistant(Panel):
         self.escaped = 0.0
         self.last_send = None
         self.retries = 0
+        self.seen = None
+        self.unsettled = False
         self.review = Review(self.review_stop, self.review_go)
         self.review.geometry_changed.connect(self.set_panel)
         self.marker = Marker()
@@ -359,6 +361,8 @@ class Assistant(Panel):
         self.task = None
         self.paused = False
         self.retries = 0
+        self.seen = None
+        self.unsettled = False
         self.history, self.corrections = [], []
 
     def end_session(self):
@@ -723,6 +727,8 @@ class Assistant(Panel):
             context["corrections"] = list(self.corrections)
         if self.session:
             context["earlier"] = list(self.session)
+        if self.unsettled:
+            context["screen"] = "changing"
         return context
 
     def observe(self):
@@ -732,6 +738,9 @@ class Assistant(Panel):
         frame = desktop.capture(mode == "control", ocr=not self.provider.model)
         image = frame.image
         history, context = list(self.history), self.context()
+        # The screen the last step was planned from, so the model can see what changed.
+        before = self.seen if history and self.provider.model else None
+        self.seen = frame
         status = "Looking at the screen…"
         if self.provider.is_ollama and self.provider.model:
             status = f"Waiting for {self.provider.model}. The first request can take a few minutes."
@@ -746,7 +755,14 @@ class Assistant(Panel):
                 if found:
                     context["elements"] = [e for e in found if e["role"] != "text"][:80]
                 return self.provider.plan(
-                    task, mode, frame.jpeg(), image.width(), image.height(), history, context
+                    task,
+                    mode,
+                    frame.jpeg(),
+                    image.width(),
+                    image.height(),
+                    history,
+                    context,
+                    before.thumbnail_jpeg() if before else None,
                 )
             return local(
                 task,
@@ -924,6 +940,7 @@ class Assistant(Panel):
                 and not desktop.differs(previous[-1], current, 0.002)
             )
             if stable or remaining <= 0 or (current is None and remaining <= polls - 6):
+                self.unsettled = current is not None and not stable
                 then()
                 return
             previous[:] = [current] if current is not None else []

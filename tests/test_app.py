@@ -534,3 +534,28 @@ def test_a_fresh_look_resets_the_retry_count(window, timers):
     drain(timers)
     assert guard.send.call_count == 4
     assert window.notice.text() == "All done"
+
+
+def test_model_sees_the_screen_before_its_last_step(window, timers, monkeypatch):
+    running(window)
+    frames = [frame(), frame()]
+    monkeypatch.setattr("scubadive.desktop.capture", lambda *a, **k: frames.pop(0))
+    monkeypatch.setattr("scubadive.desktop.elements", lambda f: [])
+    window.background = lambda work, callback: callback(work())
+    plan = window.provider = Mock(model="model", is_ollama=False, host="example.org")
+    plan.plan.return_value = (Action("wait", "Loading"),)
+    window.observe()
+    first = plan.plan.call_args
+    assert first.args[7] is None  # Nothing came before the first look.
+    drain(timers)
+    second = plan.plan.call_args
+    assert second.args[7].startswith(b"\xff\xd8")
+    assert second.args[5] == [{"kind": "wait", "message": "Loading"}]
+
+
+def test_a_screen_that_keeps_changing_is_reported(window, timers, monkeypatch):
+    values = iter(range(1000))
+    monkeypatch.setattr("scubadive.desktop.sample", lambda: bytes([next(values) * 50 % 250]) * 30)
+    window.settle(Mock(), polls=3)
+    drain(timers)
+    assert window.context() == {"screen": "changing"}

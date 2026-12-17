@@ -91,6 +91,13 @@ def ollama_models():
     return names
 
 
+def image(jpeg, detail=None):
+    url = {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")}
+    if detail:
+        url["detail"] = detail
+    return {"type": "image_url", "image_url": url}
+
+
 @dataclass(frozen=True)
 class Provider:
     url: str
@@ -161,19 +168,19 @@ class Provider:
             raise Problem("Try a shorter, clear recording.")
         return text
 
-    def plan(self, task, mode, jpeg, width, height, history, context=None):
+    def plan(self, task, mode, jpeg, width, height, history, context=None, before=None):
         """Ask for the next action or short sequence. Context holds corrections, earlier
-        tasks in this session and visible elements, when available."""
+        tasks in this session and visible elements, when available. `before` is a small
+        image of the screen the last step was planned from, so the model sees the change."""
         request = {"task": task, "history": history, **(context or {})}
-        content = [
-            {"type": "text", "text": json.dumps(request, ensure_ascii=False)},
-            {
-                "type": "image_url",
-                "image_url": {
-                    "url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
-                },
-            },
-        ]
+        content = [{"type": "text", "text": json.dumps(request, ensure_ascii=False)}]
+        if before:
+            content += [
+                {"type": "text", "text": "Before your last step:"},
+                image(before, detail="low"),
+                {"type": "text", "text": "Now:"},
+            ]
+        content.append(image(jpeg))
         body = {
             "model": self.model,
             "messages": [
