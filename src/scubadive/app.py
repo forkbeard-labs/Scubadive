@@ -8,6 +8,7 @@ from PySide6.QtGui import QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
+    QInputDialog,
     QLineEdit,
     QMessageBox,
     QVBoxLayout,
@@ -16,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from . import desktop
 from .actions import MAX_STEPS, Problem, local
-from .provider import Provider
+from .provider import Provider, ollama_models
 from .ui import Marker, Panel, Reef, Review, button, label, logo, row, style
 
 EXAMPLE = "Save a note: Two manta rays at 18 m"
@@ -377,7 +378,10 @@ class Assistant(Panel):
         frame = desktop.capture(mode == "control")
         image = frame.image
         history = list(self.history)
-        self.review.present(f"SCUBADIVE   /   {mode.upper()}", "Reading the screen…")
+        status = "Reading the screen…"
+        if self.provider.is_ollama and self.provider.model:
+            status = f"Waiting for {self.provider.model}. The first request can take a few minutes."
+        self.review.present(f"SCUBADIVE   /   {mode.upper()}", status)
         self.set_panel()
 
         def plan():
@@ -452,7 +456,19 @@ def main():
     app.setApplicationName("Scubadive")
     app.setFont(QFont("Segoe UI" if sys.platform == "win32" else "DejaVu Sans"))
     try:
-        window = Assistant(Provider.from_env())
+        if "--ollama" in sys.argv:
+            names = ollama_models()
+            model = names[0]
+            if len(names) > 1:
+                model, ok = QInputDialog.getItem(
+                    None, "Scubadive", "Choose a local vision model", names, 0, False
+                )
+                if not ok:
+                    return 0
+            provider = Provider.for_ollama(model)
+        else:
+            provider = Provider.from_env()
+        window = Assistant(provider)
     except Problem as e:
         QMessageBox.critical(None, "Scubadive", str(e))
         return 1

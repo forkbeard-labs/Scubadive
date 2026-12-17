@@ -31,7 +31,9 @@ echo Preparing Scubadive. The first launch downloads Python and dependencies.
 uv.exe sync --locked --inexact --no-dev --python 3.12
 if errorlevel 1 goto failed
 if not exist ".venv\Scripts\pythonw.exe" goto failed
-start "Scubadive" ".venv\Scripts\pythonw.exe" -m scubadive
+set "MODE="
+if /i "%~1"=="--ollama" set "MODE=--ollama"
+start "Scubadive" ".venv\Scripts\pythonw.exe" -m scubadive %MODE%
 exit /b 0
 
 :failed

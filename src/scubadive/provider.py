@@ -11,6 +11,71 @@ import httpx
 from .actions import Problem, prompt, validate
 
 OPENAI = "https://api.openai.com/v1"
+OLLAMA = "http://127.0.0.1:11434"
+LOOPBACK = ("localhost", "127.0.0.1", "::1")
+
+
+def request_json(method, url, *, metadata=False, **kwargs):
+    parsed = urlsplit(url)
+    host = parsed.netloc
+    local = parsed.hostname in LOOPBACK
+    # Large local models can take minutes to load. Keep the connection timeout short.
+    wait = 10 if metadata else (300 if local else 45)
+    timeout = httpx.Timeout(45, connect=5 if local else 45, read=wait)
+    try:
+        # A local screenshot should never be forwarded to a system HTTP proxy.
+        response = httpx.request(method, url, timeout=timeout, trust_env=not local, **kwargs)
+        response.raise_for_status()
+        return response.json()
+    except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+        hint = (
+            "Open Ollama and check ollama list."
+            if local and parsed.port == 11434
+            else "Check the server address and port."
+        )
+        raise Problem(f"Cannot connect to {host}. {hint}") from e
+    except httpx.ReadTimeout as e:
+        if metadata:
+            raise Problem(f"Ollama did not return model information within {wait} seconds.") from e
+        raise Problem(
+            f"No response from {host} for {wait} seconds. Try a smaller vision model."
+        ) from e
+    except httpx.HTTPStatusError as e:
+        code = e.response.status_code
+        hint = "Check model and access."
+        if local and parsed.port == 11434:
+            if code == 404:
+                hint = "Check the model name with ollama list and use the /v1 base URL."
+            elif code >= 500:
+                hint = "Ollama could not complete the request. Check available memory and the Ollama log."
+            elif code == 400:
+                hint = "Check that the selected Ollama model supports vision."
+        raise Problem(f"{host} returned HTTP {code}. {hint}") from e
+    except httpx.HTTPError as e:
+        raise Problem(
+            f"Request to {host} failed ({type(e).__name__}). Check the server log."
+        ) from e
+    except ValueError as e:
+        raise Problem(f"{host} did not return JSON. Check the API base URL.") from e
+
+
+def ollama_models():
+    result = request_json("GET", OLLAMA + "/api/tags", metadata=True)
+    if not isinstance(result, dict) or not isinstance(result.get("models"), list):
+        raise Problem("Unexpected Ollama model list. Check the server at " + OLLAMA)
+    names = [
+        entry["name"]
+        for entry in result["models"]
+        if isinstance(entry, dict)
+        and isinstance(entry.get("name"), str)
+        and entry["name"]
+        and not entry.get("remote_host")
+        and not entry.get("remote_model")
+        and not entry["name"].endswith((":cloud", "-cloud"))
+    ]
+    if not names:
+        raise Problem("No installed local models found. Download a vision model in Ollama first.")
+    return names
 
 
 @dataclass(frozen=True)
@@ -24,7 +89,7 @@ class Provider:
     def from_env(cls):
         url = os.getenv("SCUBADIVE_BASE_URL", OPENAI).rstrip("/")
         parsed = urlsplit(url)
-        local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+        local = parsed.hostname in LOOPBACK
         if (
             not parsed.hostname
             or parsed.username is not None
@@ -46,20 +111,27 @@ class Provider:
     def host(self):
         return urlsplit(self.url).netloc
 
+    @classmethod
+    def for_ollama(cls, model):
+        info = request_json("POST", OLLAMA + "/api/show", metadata=True, json={"model": model})
+        if not isinstance(info, dict) or info.get("remote_host") or info.get("remote_model"):
+            raise Problem("Select a locally installed Ollama model.")
+        if not isinstance(info.get("capabilities"), list) or "vision" not in info["capabilities"]:
+            raise Problem(
+                f"Ollama does not report vision support for {model}. Choose a vision model."
+            )
+        return cls(OLLAMA + "/v1", model=model)
+
+    @property
+    def is_ollama(self):
+        parsed = urlsplit(self.url)
+        return parsed.hostname in LOOPBACK and parsed.port == 11434
+
     def post(self, path, **kwargs):
         if self.url == OPENAI and not self.key:
             raise Problem("Set OPENAI_API_KEY to use the OpenAI endpoint.")
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
-        try:
-            response = httpx.post(self.url + path, headers=headers, timeout=45, **kwargs)
-            response.raise_for_status()
-            return response.json()
-        except httpx.HTTPStatusError as e:
-            raise Problem(
-                f"{self.host} returned HTTP {e.response.status_code}. Check model and access."
-            ) from e
-        except (httpx.HTTPError, ValueError) as e:
-            raise Problem(f"Could not get a valid response from {self.host}.") from e
+        return request_json("POST", self.url + path, headers=headers, **kwargs)
 
     def transcribe(self, wav):
         if not self.voice:
@@ -86,16 +158,18 @@ class Provider:
                 },
             },
         ]
-        result = self.post(
-            "/chat/completions",
-            json={
-                "model": self.model,
-                "messages": [
-                    {"role": "system", "content": prompt(mode, width, height)},
-                    {"role": "user", "content": content},
-                ],
-            },
-        )
+        body = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": prompt(mode, width, height)},
+                {"role": "user", "content": content},
+            ],
+        }
+        if self.is_ollama:
+            body.update(stream=False, response_format={"type": "json_object"})
+            if self.model.lower().startswith("qwen3"):
+                body["reasoning_effort"] = "none"
+        result = self.post("/chat/completions", json=body)
         try:
             action = json.loads(result["choices"][0]["message"]["content"])
         except (ValueError, KeyError, IndexError, TypeError) as e:

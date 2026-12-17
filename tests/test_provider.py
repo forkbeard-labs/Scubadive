@@ -47,3 +47,87 @@ def test_mock_vision_and_speech():
     assert requests[1][0] == "/v1/chat/completions"
     content = json.loads(requests[1][1])["messages"][1]["content"]
     assert content[1]["image_url"]["url"] == "data:image/jpeg;base64,cGlj"
+
+
+def test_ollama_discovery_and_vision_request(monkeypatch):
+    import httpx
+
+    from scubadive.provider import OLLAMA, ollama_models
+
+    model = "qwen3.8:27b"
+
+    def request(method, url, **kwargs):
+        assert kwargs["trust_env"] is False
+        assert kwargs["timeout"].connect == 5
+        if url == OLLAMA + "/api/tags":
+            assert method == "GET"
+            body = {
+                "models": [
+                    {"name": model},
+                    {"name": "other:cloud"},
+                    {"name": "remote", "remote_host": "example.org"},
+                ]
+            }
+        elif url == OLLAMA + "/api/show":
+            assert kwargs["json"] == {"model": model}
+            body = {"capabilities": ["vision", "thinking"]}
+        else:
+            assert url == OLLAMA + "/v1/chat/completions"
+            assert kwargs["timeout"].read == 300
+            assert not kwargs["headers"]
+            payload = kwargs["json"]
+            assert payload["model"] == model
+            assert payload["response_format"] == {"type": "json_object"}
+            assert payload["reasoning_effort"] == "none"
+            assert payload["stream"] is False
+            body = {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {"kind": "point", "message": "Here", "x": 0, "y": 0}
+                            )
+                        }
+                    }
+                ]
+            }
+        return httpx.Response(200, request=httpx.Request(method, url), json=body)
+
+    monkeypatch.setattr(httpx, "request", request)
+    assert ollama_models() == [model]
+    p = Provider.for_ollama(model)
+    assert p.plan("Show File", "guide", b"img", 100, 100, []).kind == "point"
+
+
+def test_ollama_rejects_text_only_model(monkeypatch):
+    monkeypatch.setattr(
+        "scubadive.provider.request_json", lambda *a, **kw: {"capabilities": ["completion"]}
+    )
+    with pytest.raises(Problem, match="vision"):
+        Provider.for_ollama("text")
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        ("ConnectError", "Cannot connect"),
+        ("ReadTimeout", "300 seconds"),
+        ("RemoteProtocolError", "RemoteProtocolError"),
+        (404, "ollama list"),
+        (500, "memory"),
+        (200, "did not return JSON"),
+    ],
+)
+def test_local_failure_messages(monkeypatch, failure, message):
+    import httpx
+
+    def request(method, url, **kwargs):
+        if isinstance(failure, str):
+            raise getattr(httpx, failure)("private data")
+        return httpx.Response(failure, request=httpx.Request(method, url), text="private data")
+
+    monkeypatch.setattr(httpx, "request", request)
+    p = Provider("http://localhost:11434/v1", "qwen3.8:27b")
+    with pytest.raises(Problem, match=message) as e:
+        p.plan("Show File", "guide", b"img", 100, 100, [])
+    assert "private data" not in str(e.value)

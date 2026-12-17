@@ -40,6 +40,12 @@ Keys are Enter, Tab, Space, Backspace, arrows and Esc. Local commands are litera
 
 ## Optional natural-language tasks
 
+**Ollama on Windows** — Open Ollama, then double-click **Start with Ollama.cmd**. Scubadive queries `127.0.0.1:11434`, selects the only local model or offers a choice, and checks for vision support before starting. This launcher uses local Windows speech and ignores provider environment variables. Try Guide with “Where is the Start button?” while your taskbar is visible.
+
+A large model can take several minutes to load. Scubadive waits up to five minutes between reads on local model requests and requests JSON with thinking off for Qwen3 on Ollama. If the connection fails, check `ollama list` in PowerShell. If inference times out, check `ollama ps` and available memory. The regular launcher still works without a model.
+
+### Manual configuration
+
 Set a vision model to replace the literal planner in Guide and Control. The endpoint must accept OpenAI-compatible Chat Completions with image URLs containing base64 JPEG data and produce one JSON object per step. For example, with a compatible local vision server already running and its model installed, use PowerShell in the project folder.
 
 ```powershell
