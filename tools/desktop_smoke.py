@@ -161,6 +161,7 @@ def main():
     takeover(panel)
     panel.close()
     model_session(temp)
+    live_session(temp)
 
 
 def fixture():
@@ -355,6 +356,72 @@ def excluded_from_capture(panel):
         raise RuntimeError("The review panel appeared in a screenshot")
     panel.show()
     print("Verified that Scubadive's panels stay out of screenshots", flush=True)
+
+
+def live_session(temp):
+    """A scripted realtime WebSocket server drives a live session with real input."""
+    from websockets.sync.server import serve
+
+    from scubadive.app import Assistant
+    from scubadive.provider import Provider
+
+    child, (fx, fy, bx, by) = fixture()
+    replies = [
+        [
+            {
+                "type": "response.function_call_arguments.done",
+                "call_id": "live-1",
+                "name": "computer",
+                "arguments": json.dumps(
+                    {
+                        "steps": [
+                            {"kind": "click", **aim((fx, fy)), "message": "Focus the field"},
+                            {"kind": "press", "key": "end", "message": "Go to the end"},
+                            {"kind": "type", "text": "Reef", "message": "Add Reef"},
+                        ]
+                    }
+                ),
+            },
+            {"type": "response.done", "response": {"output": []}},
+        ],
+        [
+            {"type": "response.output_audio_transcript.done", "transcript": "Added Reef live."},
+            {"type": "response.done", "response": {"output": []}},
+        ],
+    ]
+    received = []
+
+    def handle(socket):
+        for message in socket:
+            event = json.loads(message)
+            received.append(event["type"])
+            if event["type"] == "response.create" and replies:
+                for reply in replies.pop(0):
+                    socket.send(json.dumps(reply))
+
+    server = serve(handle, "127.0.0.1", 0, max_size=None)
+    Thread(target=server.serve_forever, daemon=True).start()
+    port = server.socket.getsockname()[1]
+    provider = Provider(f"http://127.0.0.1:{port}/v1", "live", realtime="live")
+    panel = Assistant(provider, QSettings(temp.filePath("live.ini"), QSettings.IniFormat))
+    panel.show()
+    try:
+        panel.select("control")
+        panel.run.setCurrentIndex(panel.run.findData("all"))
+        wait(800)
+        panel.edit.setText("Add Reef to the field")
+        panel.go.click()
+        if not until(lambda: panel.notice.text() == "Added Reef live.", 30000):
+            raise RuntimeError(f"The live session did not finish. {panel.notice.text()}")
+        if output(child) != b"typed":
+            raise RuntimeError("The live session did not type into the field")
+        if received.count("response.create") != 2 or "session.update" not in received:
+            raise RuntimeError(f"Unexpected live events: {received}")
+        print("Verified a live realtime session acting on the desktop", flush=True)
+    finally:
+        panel.close()
+        stop(child)
+        server.shutdown()
 
 
 if __name__ == "__main__":

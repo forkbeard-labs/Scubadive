@@ -542,7 +542,7 @@ def test_model_sees_the_screen_before_its_last_step(window, timers, monkeypatch)
     monkeypatch.setattr("scubadive.desktop.capture", lambda *a, **k: frames.pop(0))
     monkeypatch.setattr("scubadive.desktop.elements", lambda f: [])
     window.background = lambda work, callback: callback(work())
-    plan = window.provider = Mock(model="model", is_ollama=False, host="example.org")
+    plan = window.provider = Mock(model="model", is_ollama=False, host="example.org", realtime="")
     plan.plan.return_value = (Action("wait", "Loading"),)
     window.observe()
     first = plan.plan.call_args

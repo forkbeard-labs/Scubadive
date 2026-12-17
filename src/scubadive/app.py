@@ -1,5 +1,6 @@
 """Qt application. Only the GUI thread owns tasks, approvals and screen capture."""
 
+import json
 import re
 import sys
 import time
@@ -77,6 +78,14 @@ class Assistant(Panel):
         self.listener = None
         self.quiet_until = 0.0
         self.screen_note = ""
+        # Optional live session with a realtime model.
+        self.live = self.live_frame = self.live_call = self.live_last = None
+        self.live_spec = self.live_mic = self.speaker = None
+        self.live_waiting = False
+        self.live_said = self.live_words = ""
+        self.live_timer = QTimer(self)
+        self.live_timer.setInterval(1000)
+        self.live_timer.timeout.connect(self.live_tick)
         self.task = None
         self.history, self.corrections, self.session = [], [], []
         self.paused = self.push = self.spoken = False
@@ -197,7 +206,7 @@ class Assistant(Panel):
         self.hands_free = QCheckBox("Hands-free: keep listening")
         self.hands_free.setChecked(self.settings.value("voice/handsFree", False, type=bool))
         self.hands_free.toggled.connect(self.set_hands_free)
-        self.hands_free.setVisible(sys.platform == "win32")
+        self.hands_free.setVisible(sys.platform == "win32" or bool(self.provider.realtime))
         voice.addWidget(self.hands_free, 1, 0, 1, 2)
         voice.setColumnStretch(2, 1)
         self.body.addWidget(self.voice_options)
@@ -242,7 +251,7 @@ class Assistant(Panel):
         for chip, text in zip(self.chips, examples):
             chip.setText(text)
         self.edit.setText(EXAMPLE if mode == "practice" else "")
-        has_mic = bool(self.provider.voice) or sys.platform == "win32"
+        has_mic = bool(self.provider.voice or self.provider.realtime) or sys.platform == "win32"
         self.mic.setVisible(has_mic)
         self.voice_options.setVisible(has_mic and mode != "practice")
         screen = (
@@ -265,7 +274,10 @@ class Assistant(Panel):
             if sys.platform == "win32"
             else "Text input"
         )
-        if self.listener:
+        if self.provider.realtime:
+            voice = "Mic → " + self.provider.host if self.hands_free.isChecked() else "Text"
+            voice += " (live)"
+        elif self.listener:
             voice += ", listening"
         self.privacy.setText(f"{self.screen_note}   ·   {voice}")
 
@@ -322,6 +334,185 @@ class Assistant(Panel):
         else:
             self.go.setText("Try task" if self.mode == "practice" else "Start guide")
 
+    # Live session: a realtime model sees changing frames, hears the microphone when
+    # Hands-free is on, speaks, and acts through the same review and desktop checks.
+
+    def live_session(self):
+        if not self.live:
+            from .realtime import Live, url
+
+            live = Live(url(self.provider.url, self.provider.realtime), self.provider.key)
+            live.acted.connect(self.live_acted)
+            live.spoke.connect(self.live_spoke)
+            live.heard.connect(self.live_heard)
+            live.audio.connect(self.live_audio)
+            live.interrupted.connect(self.live_interrupted)
+            live.finished.connect(self.live_finished)
+            live.warned.connect(self.live_warned)
+            live.failed.connect(self.live_failed)
+            live.start()
+            self.live = live
+            self.live_spec = None
+            self.live_timer.start()
+            self.update_mic()
+        return self.live
+
+    def close_live(self):
+        self.live_timer.stop()
+        if self.live:
+            self.live.close()
+            self.live = None
+        self.live_frame = self.live_last = None
+        self.update_mic()
+        if self.speaker:
+            self.speaker.stop()
+            self.speaker = None
+
+    def update_mic(self):
+        wanted = bool(self.live) and self.hands_free.isChecked() and self.mode != "practice"
+        if wanted and not self.live_mic:
+            try:
+                from .liveaudio import Mic
+
+                self.live_mic = Mic()
+                self.live_mic.chunk.connect(lambda pcm: self.live and self.live.listen(pcm))
+            except Exception:
+                self.live_mic = None
+                self.say("The microphone is unavailable for the live session.", True)
+        elif not wanted and self.live_mic:
+            self.live_mic.stop()
+            self.live_mic = None
+
+    def live_look(self, frame, context):
+        """Send the new screen. After a step, it goes back as the result of the call."""
+        live = self.live_session()
+        spec = (self.mode, frame.image.width(), frame.image.height())
+        if spec != self.live_spec:
+            live.configure(*spec)
+            self.live_spec = spec
+        if self.live_call:
+            done = {"result": "done", "steps": self.history[-3:], **context}
+            live.result(self.live_call, json.dumps(done, ensure_ascii=False))
+            self.live_call = None
+        else:
+            request = {"task": self.task, "mode": self.mode, **context}
+            live.say(json.dumps(request, ensure_ascii=False))
+        self.live_frame = frame
+        live.frame(frame.jpeg())
+        try:
+            self.live_last = desktop.sample()
+        except Problem:
+            self.live_last = None
+        self.live_waiting = True
+        live.respond()
+
+    def live_tick(self):
+        """While the model works, send the screen again whenever it changes."""
+        if not (self.live and self.live_waiting and self.task and not self.paused):
+            return
+        try:
+            current = desktop.sample()
+            if self.live_last is not None and not desktop.differs(self.live_last, current, 0.002):
+                return
+            frame = desktop.capture(self.mode == "control")
+        except Problem:
+            return
+        self.live_last = current
+        self.live_frame = frame
+        self.live.frame(frame.jpeg())
+
+    def live_acted(self, call_id, arguments):
+        from .realtime import actions
+
+        live = self.live
+        if not live:
+            return
+        if self.mode == "practice" or self.paused:
+            live.result(call_id, "The user has control. Wait until they resume.")
+            return
+        frame = self.live_frame
+        if frame is None:
+            live.result(call_id, "No screen yet. Wait for the next image.")
+            return
+        try:
+            steps = actions(arguments, self.mode, frame.image.width(), frame.image.height())
+        except Problem as e:
+            live.result(call_id, f"Rejected: {e}")
+            live.respond()
+            return
+        if not self.task:
+            # A spoken request started this step.
+            self.task = self.live_words or "Spoken request"
+            self.history, self.corrections = [], []
+            self.hide()
+        if self.pending:
+            # A newer instruction replaces the step on screen.
+            self.pending = None
+            self.close_watch()
+        if self.live_call:
+            live.result(self.live_call, "Replaced by a newer step.")
+        self.live_call = call_id
+        self.live_waiting = False
+        if self.mode == "control" and not self.guard:
+            self.guard = desktop.Guard(self.takeover.emit)
+        self.safely(lambda: self.propose(frame, steps))
+
+    def live_finished(self, called):
+        if called or not self.live_waiting:
+            return
+        self.live_waiting = False
+        # The model answered without acting: the task is done or it is blocked.
+        if self.task and not self.paused and not self.pending:
+            self.complete(self.live_said or "Done.")
+
+    def live_spoke(self, text):
+        self.live_said = text
+        if self.isVisible():
+            self.say(text)
+        elif self.review.isVisible():
+            self.review.message.setText(text)
+            self.review.fit()
+
+    def live_heard(self, text):
+        self.live_words = text
+        if self.task:
+            self.corrections = [*self.corrections, text][-4:]
+            if self.review.isVisible():
+                self.review.hint.setText(f"You said “{text}”.")
+                self.review.hint.show()
+                self.review.fit()
+        else:
+            self.edit.setText(text)
+
+    def live_audio(self, pcm):
+        if sys.platform == "win32" and not self.read_aloud.isChecked():
+            return
+        if not self.speaker:
+            try:
+                from .liveaudio import Speaker
+
+                self.speaker = Speaker()
+            except Exception:
+                return
+        self.speaker.play(pcm)
+
+    def live_interrupted(self):
+        if self.speaker:
+            self.speaker.clear()
+
+    def live_warned(self, text):
+        if self.isVisible():
+            self.say(text, True)
+        else:
+            self.review.hint.setText(text)
+            self.review.hint.show()
+
+    def live_failed(self, text):
+        self.live = None
+        self.live_timer.stop()
+        self.update_mic()
+        self.finish(text, True)
+
     # Hands-free voice: an opt-in, continuous Windows recognizer for the whole dive.
 
     def set_hands_free(self, on):
@@ -330,7 +521,13 @@ class Assistant(Panel):
         self.fit()
 
     def update_listener(self):
-        wanted = sys.platform == "win32" and self.hands_free.isChecked() and self.mode != "practice"
+        wanted = (
+            sys.platform == "win32"
+            and self.hands_free.isChecked()
+            and self.mode != "practice"
+            and not self.provider.realtime  # A live model hears the microphone itself.
+        )
+        self.update_mic()
         if wanted and not self.listener:
             from .windows import Listener
 
@@ -457,6 +654,10 @@ class Assistant(Panel):
 
     def reset(self):
         self.halt()
+        if self.live and self.live_call:
+            self.live.result(self.live_call, "Stopped by the user.")
+        self.live_call = None
+        self.live_waiting = False
         self.task = None
         self.paused = False
         self.retries = 0
@@ -467,6 +668,7 @@ class Assistant(Panel):
     def end_session(self):
         self.reset()
         self.session = []
+        self.close_live()
 
     def close_guard(self):
         if self.guard:
@@ -484,6 +686,9 @@ class Assistant(Panel):
         self.show_panel(text, error)
 
     def complete(self, message):
+        if self.live and self.live_call:
+            self.live.result(self.live_call, "Finished.")
+            self.live_call = None
         if self.task and self.provider.model and self.mode != "practice":
             self.session = [*self.session, {"task": self.task, "result": message}]
             self.session = self.session[-SESSION_MEMORY:]
@@ -847,12 +1052,17 @@ class Assistant(Panel):
         before = self.seen if history and self.provider.model else None
         self.seen = frame
         status = "Looking at the screen…"
-        if self.provider.is_ollama and self.provider.model:
+        if self.provider.realtime:
+            status = "Live. Talk or wait while Scubadive works."
+        elif self.provider.is_ollama and self.provider.model:
             status = f"Waiting for {self.provider.model}. The first request can take a few minutes."
         self.review.present(
             self.status_heading(), status, hint=TAKEOVER if mode == "control" else ""
         )
         self.set_panel()
+        if self.provider.realtime:
+            self.live_look(frame, context)
+            return
 
         def plan():
             if self.provider.model:

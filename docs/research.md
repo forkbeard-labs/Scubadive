@@ -21,17 +21,17 @@ No OpenAI application binaries, private interfaces, proprietary prompts, models,
 
 | Reported Skydive behavior | Scubadive on Windows |
 | --- | --- |
-| Live video of the screen | A fresh screenshot of every display per step, taken once the screen stops changing, a smaller image of the screen before the last step, and the names and positions of visible controls from Windows UI Automation. |
+| Live video of the screen | In Live mode, a new screenshot whenever the screen changes, at most once a second, streamed into a realtime session. Otherwise a fresh screenshot of every display per step, taken once the screen stops changing, a smaller image of the screen before the last step, and the names and positions of visible controls from Windows UI Automation. |
 | Own cursor and keyboard, adjustable speed | A cursor that glides to each target at a slow, normal or fast speed, then real input through SendInput. Its panels and cursor are excluded from screenshots. |
 | Runs actions on its own, pauses before sending or permanent deletion | Three run levels. In **Run automatically**, steps the model marks as sending, deleting, buying or changing settings, and a fixed list of closing, sending and deleting shortcuts, still wait for approval. |
 | Moving the mouse takes over, Esc twice ends | Physical keys, clicks, scrolling or pointer travel pause the task. **Resume** looks again. Esc twice ends the dive. |
-| Voice and text in one session, talk while it works | Hands-free mode keeps the offline Windows recognizer listening during a dive: spoken corrections steer the task without pausing, and stop, continue, go ahead and end the dive control it. Scubadive speaks when it needs approval, pauses or finishes. Ctrl+Alt+Space push-to-talk and typing work too. |
+| Voice and text in one session, talk while it works | In Live mode, microphone audio streams to a realtime model that answers out loud and can be interrupted. Otherwise, Hands-free mode keeps the offline Windows recognizer listening during a dive: spoken corrections steer the task without pausing, and stop, continue, go ahead and end the dive control it. Scubadive speaks when it needs approval, pauses or finishes. Ctrl+Alt+Space push-to-talk and typing work too. |
 | Persistent agent | A dive keeps up to six finished tasks as context for follow-ups until it ends. |
 | Fast, multi-step actions | Models may return up to three inputs per request, such as click, type and Enter. Connections are reused and screenshots are compressed. |
 
 | Sees the whole desktop | Every display is captured into one image, with mixed display scaling mapped per display. |
 
-Not implemented: a continuous video stream to the model, a neural speech-to-speech model, parallel or background cursors and a hosted realtime model. Hands-free recognition uses the older offline Windows dictation engine. The speed of a local model will not match OpenAI's reported figures.
+Not implemented: true video input, which public realtime APIs accept only as still images, and parallel or background cursors. Live mode is built to the published OpenAI Realtime protocol and was tested against a local stand-in server, not the live service. Without it, hands-free recognition uses the older offline Windows dictation engine. The speed of a local model will not match OpenAI's reported figures.
 
 ## Design
 

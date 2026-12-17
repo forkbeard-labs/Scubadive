@@ -104,6 +104,8 @@ class Provider:
     model: str = ""
     voice: str = ""
     key: str = field(default="", repr=False)
+    # A realtime model streams the screen and speech and replaces per-step requests.
+    realtime: str = ""
 
     @classmethod
     def from_env(cls):
@@ -123,9 +125,9 @@ class Provider:
         key = os.getenv("SCUBADIVE_API_KEY", "")
         if url == OPENAI:
             key = key or os.getenv("OPENAI_API_KEY", "")
-        return cls(
-            url, os.getenv("SCUBADIVE_MODEL", ""), os.getenv("SCUBADIVE_VOICE_MODEL", ""), key
-        )
+        realtime = os.getenv("SCUBADIVE_REALTIME_MODEL", "")
+        model = os.getenv("SCUBADIVE_MODEL", "") or realtime
+        return cls(url, model, os.getenv("SCUBADIVE_VOICE_MODEL", ""), key, realtime)
 
     @property
     def host(self):

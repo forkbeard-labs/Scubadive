@@ -1,6 +1,6 @@
 ![Scubadive — Voice and screen control for Windows. Review clicks or let them run.](docs/brand/social-preview.png)
 
-**[Download for Windows x64](https://github.com/forkbeard-labs/Scubadive/releases/latest/download/Scubadive-Setup-x64.exe)** · [Release notes and checksum](https://github.com/forkbeard-labs/Scubadive/releases/latest) · [Use Ollama](#use-ollama) · [Run from source](docs/windows.md#run-from-source)
+**[Download for Windows x64](https://github.com/forkbeard-labs/Scubadive/releases/latest/download/Scubadive-Setup-x64.exe)** · [Release notes and checksum](https://github.com/forkbeard-labs/Scubadive/releases/latest) · [Use Ollama](#use-ollama) · [Live mode](#live-mode-experimental) · [Run from source](docs/windows.md#run-from-source)
 
 # Scubadive
 
@@ -86,6 +86,19 @@ In **Control**, the model receives the task, its earlier steps, any corrections,
 
 A large model can take minutes to load. Scubadive allows five minutes between reads from local models and asks Qwen3 on Ollama for JSON with thinking off. If a request times out, check `ollama ps` and available memory.
 
+## Live mode (experimental)
+
+Live mode is the closest match to Skydive. A realtime model keeps one session open for the whole dive. It sees the screen as it changes, hears you while **Hands-free** is on, answers out loud and acts through the same run levels, review, takeover and desktop checks.
+
+```powershell
+$env:SCUBADIVE_REALTIME_MODEL = "gpt-realtime"
+uv run --locked --python 3.12 python -m scubadive
+```
+
+Provide `OPENAI_API_KEY` through your environment. Scubadive connects to the Realtime WebSocket at the same base URL and sends a new screenshot of every display at most once a second while the model is working and the screen is changing. With Hands-free on, your microphone streams to the provider for the whole dive. Use headphones so the model does not hear itself. API fees apply.
+
+Live mode follows the published OpenAI Realtime protocol. It has been tested against a local stand-in server and on CI desktops, not yet against the live service.
+
 <details>
 <summary>Configure an OpenAI-compatible vision or speech server manually</summary>
 
@@ -110,7 +123,7 @@ Custom endpoints use only `SCUBADIVE_API_KEY` when supplied and require HTTPS ex
 - **Use a regular desktop account.** Avoid elevated windows, terminals, passwords, purchases and sensitive tasks. Scubadive sends real desktop input. Screen content can mislead a model.
 - **What Scubadive watches.** During Control, it watches for manual input to pause the task, without logging keystrokes. In Guide, it watches only for a click near the marker. It checks focus and visual changes before acting. Animations may cause a stop, and small changes can go undetected.
 - **All displays.** Scubadive sees and acts on every connected display. Its panel appears on the display it is working on.
-- **Hands-free listening.** With Hands-free on, the microphone stays open while Guide or Control is selected. Windows recognizes speech on your computer, and Scubadive keeps no recordings.
+- **Hands-free listening.** With Hands-free on, the microphone stays open while Guide or Control is selected. Windows recognizes speech on your computer, and Scubadive keeps no recordings. In Live mode, the microphone audio streams to the provider instead.
 
 ## Contribute
 
