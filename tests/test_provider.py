@@ -36,7 +36,8 @@ def test_mock_vision_and_speech():
         try:
             p = Provider(f"http://127.0.0.1:{server.server_port}/v1", "vision", "speech")
             assert p.transcribe(b"testaudio") == "Click File"
-            assert p.plan("File", "control", b"pic", 10, 10, []).x == 5
+            assert p.plan("File", "control", b"pic", 10, 10, [])[0].x == 5
+            p.plan("File", "control", b"pic", 10, 10, [], {"corrections": ["Use the other one"]})
             with pytest.raises(Problem, match="Guide"):
                 p.plan("File", "guide", b"pic", 10, 10, [])
         finally:
@@ -47,6 +48,9 @@ def test_mock_vision_and_speech():
     assert requests[1][0] == "/v1/chat/completions"
     content = json.loads(requests[1][1])["messages"][1]["content"]
     assert content[1]["image_url"]["url"] == "data:image/jpeg;base64,cGlj"
+    assert json.loads(content[0]["text"]) == {"task": "File", "history": []}
+    corrected = json.loads(json.loads(requests[2][1])["messages"][1]["content"][0]["text"])
+    assert corrected["corrections"] == ["Use the other one"]
 
 
 def test_ollama_discovery_and_vision_request(monkeypatch):
@@ -96,7 +100,7 @@ def test_ollama_discovery_and_vision_request(monkeypatch):
     monkeypatch.setattr(httpx.Client, "request", request)
     assert ollama_models() == [model]
     p = Provider.for_ollama(model)
-    assert p.plan("Show File", "guide", b"img", 100, 100, []).kind == "point"
+    assert p.plan("Show File", "guide", b"img", 100, 100, [])[0].kind == "point"
 
 
 def test_ollama_rejects_text_only_model(monkeypatch):

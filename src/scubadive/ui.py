@@ -1,9 +1,19 @@
 """Small, non-activating review surface and original vector artwork."""
 
+import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QCursor,
+    QIcon,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
@@ -30,6 +40,13 @@ QCheckBox { spacing: 8px; font-weight: 600; color: #c4d4e0; }
 QCheckBox:checked { color: #65e7ce; }
 QCheckBox::indicator { width: 16px; height: 16px; }
 QCheckBox::indicator:unchecked { background: #07111e; border: 1px solid #8da6b5; border-radius: 4px; }
+QComboBox { background: #07111e; border: 1px solid #375265; border-radius: 8px;
+            padding: 5px 10px; color: #c4e8f1; font-weight: 600; }
+QComboBox:focus { border: 1px solid #60e1c9; }
+QComboBox::drop-down { border: none; width: 18px; }
+QComboBox QAbstractItemView { background: #0c1825; color: #edf7fc; border: 1px solid #2d4253;
+                              selection-background-color: #187a80; }
+QLabel#warn { color: #ffd48a; font-size: 13px; font-weight: bold; }
 QPushButton { background: #203549; border: 1px solid #324759; border-radius: 9px;
               font-weight: 600; padding: 9px 13px; }
 QPushButton:hover { background: #2d475b; }
@@ -156,6 +173,21 @@ class Reef(QWidget):
         p.end()
 
 
+def exclude_from_capture(widget):
+    """Keep Scubadive's own windows out of screenshots on Windows 10 2004 and later.
+
+    The review panel and cursor can then stay visible while the screen is captured.
+    """
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    try:
+        return bool(ctypes.windll.user32.SetWindowDisplayAffinity(int(widget.winId()), 0x11))
+    except (AttributeError, OSError):
+        return False
+
+
 class Panel(QWidget):
     def __init__(self, passive=False):
         flags = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
@@ -197,6 +229,10 @@ def ring(p, x, y):
 
 
 class Marker(QWidget):
+    """Scubadive's own cursor. It glides to each target so you can follow along."""
+
+    SIZE = 48
+
     def __init__(self):
         super().__init__(
             None,
@@ -208,7 +244,30 @@ class Marker(QWidget):
         )
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setFixedSize(48, 48)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.animation = QPropertyAnimation(self, b"pos")
+        self.animation.setEasingCurve(QEasingCurve.InOutCubic)
+
+    def glide(self, x, y, ms):
+        """Move the ring's center to logical (x, y) from the pointer or its last spot."""
+        half = self.SIZE // 2
+        end = QPoint(round(x) - half, round(y) - half)
+        self.animation.stop()
+        if ms <= 0:
+            self.move(end)
+            self.show()
+            return
+        start = self.pos() if self.isVisible() else QCursor.pos() - QPoint(half, half)
+        self.move(start)
+        self.show()
+        self.animation.setDuration(ms)
+        self.animation.setStartValue(start)
+        self.animation.setEndValue(end)
+        self.animation.start()
+
+    def hideEvent(self, event):
+        self.animation.stop()
+        super().hideEvent(event)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -222,6 +281,9 @@ def wrap_exact(widget, text, width):
     metrics = widget.fontMetrics()
     lines = [""]
     for char in text:
+        if char == "\n":
+            lines.append("")
+            continue
         if metrics.horizontalAdvance(lines[-1] + char) > width:
             lines.append("")
         lines[-1] += char
@@ -230,6 +292,8 @@ def wrap_exact(widget, text, width):
 
 
 class Review(Panel):
+    """Non-activating status and approval panel. It never takes keyboard focus."""
+
     geometry_changed = Signal()
 
     def moveEvent(self, event):
@@ -245,42 +309,77 @@ class Review(Panel):
         self.preview = label()
         self.preview.setAlignment(Qt.AlignCenter)
         self.action = label("", "brand")
+        self.warning = label("", "warn")
         self.message = label("", "quiet")
-        for w in (self.title, self.preview, self.action, self.message):
+        self.hint = label("", "quiet")
+        for w in (self.title, self.preview, self.action, self.warning, self.message, self.hint):
             self.body.addWidget(w)
         actions = row(self.body)
-        actions.addWidget(button("Stop", stop))
+        self.stop = button("Stop", stop)
+        actions.addWidget(self.stop)
         self.approve = button("Approve once", approve, "primary")
         actions.addWidget(self.approve, 1)
 
-    def present(self, title, message, frame=None, action=None, more=True, *, automatic=False):
+    def present(
+        self,
+        title,
+        message,
+        frame=None,
+        actions=(),
+        more=True,
+        *,
+        automatic=False,
+        warning="",
+        hint="",
+        approve="",
+        stop="Stop",
+    ):
+        """Show a status, or a step with its preview. `approve` overrides the button."""
         self.title.setText(title)
         self.message.setText(message)
-        self.preview.setVisible(action is not None)
-        self.action.setVisible(action is not None)
-        self.approve.setVisible(action is not None and not automatic)
+        self.warning.setText(warning)
+        self.warning.setVisible(bool(warning))
+        self.hint.setText(hint)
+        self.hint.setVisible(bool(hint))
+        self.stop.setText(stop)
+        shown = bool(actions)
+        self.preview.setVisible(shown)
+        self.action.setVisible(shown)
+        self.approve.setVisible(bool(approve) or (shown and not automatic))
         bounds = QApplication.primaryScreen().availableGeometry()
         left = False
-        if action:
+        if shown:
+            first = actions[0]
+            text = "\n".join(
+                a.label if len(actions) == 1 else f"{i}. {a.label}"
+                for i, a in enumerate(actions, 1)
+            )
             image = frame.image
             pix = QPixmap.fromImage(image).scaled(
                 352,
-                110 if len(action.label) > 75 else 208,
+                110 if len(text) > 75 else 208,
                 Qt.KeepAspectRatio,
                 Qt.SmoothTransformation,
             )
-            if action.x is not None:
-                x = (action.x + 0.5) / image.width()
-                y = (action.y + 0.5) / image.height()
-                left = x > 0.5
+            if first.points:
                 p = QPainter(pix)
-                ring(p, x * pix.width(), y * pix.height())
+                for x, y in first.points:
+                    rx = (x + 0.5) / image.width()
+                    ry = (y + 0.5) / image.height()
+                    ring(p, rx * pix.width(), ry * pix.height())
                 p.end()
+                left = (first.x + 0.5) / image.width() > 0.5
             self.preview.setPixmap(pix)
-            wrap_exact(self.action, action.label, 344)
-            self.approve.setText(
-                ("Next step" if more else "Finish") if action.kind == "point" else "Approve once"
-            )
+            wrap_exact(self.action, text, 344)
+            if first.kind == "point":
+                default = "Next step" if more else "Finish"
+            elif len(actions) > 1:
+                default = f"Approve {len(actions)} steps"
+            else:
+                default = "Approve once"
+            self.approve.setText(approve or default)
+        elif approve:
+            self.approve.setText(approve)
         self.fit()
         if self.height() > bounds.height() - 20:
             self.preview.hide()

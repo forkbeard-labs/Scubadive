@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 from PySide6.QtCore import QSettings
@@ -14,6 +14,37 @@ def frame():
     image = QImage(800, 600, QImage.Format_RGB32)
     image.fill(0xFFFFFF)
     return Frame(image, 800, 600, 1)
+
+
+@pytest.fixture
+def timers(monkeypatch):
+    # Drive delayed steps deterministically, including the generation check in later().
+    queue = []
+    timer = Mock()
+    timer.singleShot.side_effect = lambda ms, fn: queue.append(fn)
+    monkeypatch.setattr("scubadive.app.QTimer", timer)
+    return queue
+
+
+def drain(timers, limit=200):
+    while timers and limit:
+        timers.pop(0)()
+        limit -= 1
+
+
+def level(window, key):
+    window.run.setCurrentIndex(window.run.findData(key))
+
+
+def running(window, task="Save the note", model=True):
+    """Put the window in the middle of a Control task, as after submit and countdown."""
+    if model:
+        window.provider = Provider("", "model")
+    window.select("control")
+    window.task = task
+    window.hide()
+    guard = window.guard = Mock()
+    return guard
 
 
 def test_practice(window):
@@ -36,6 +67,16 @@ def test_transcript_is_not_submitted(window):
     assert window.edit.text() == "Click File"
     assert not window.review.isVisible()
     assert window.pending is None
+    assert window.task is None
+
+
+def test_voice_can_run_at_once_when_chosen(window, timers):
+    window.select("control")
+    window.run_voice.setChecked(True)
+    window.transcript("Click File")
+    assert window.task == "Click File"
+    assert window.spoken
+    assert window.isHidden()
 
 
 def test_cancel_discards_late_results(window):
@@ -45,17 +86,16 @@ def test_cancel_discards_late_results(window):
     token = window.generation
     window.cancel()
     called = Mock()
-    window.receive(token, called, Action("press", "Send", key="enter"))
+    window.receive(token, called, (Action("press", "Send", key="enter"),))
     called.assert_not_called()
     assert not window.review.isVisible()
 
 
 def test_one_approval_one_input(window):
-    window.select("control")
-    guard = window.guard = Mock()
+    guard = running(window, model=False)
     f = frame()
     step = Action("type", "Fill field", text="reef")
-    window.propose(f, step)
+    window.propose(f, (step,))
     guard.send.assert_not_called()
     pending = []
     window.later = lambda ms, fn: pending.append(fn)
@@ -63,157 +103,347 @@ def test_one_approval_one_input(window):
     window.approve()
     assert len(pending) == 1
     pending.pop()()
-    guard.send.assert_called_once_with(f, step)
+    guard.send.assert_called_once_with(f, step, first=True)
 
 
-@pytest.fixture
-def timers(monkeypatch):
-    # Drive delayed steps deterministically, including the generation check in later().
-    queue = []
-    timer = Mock()
-    timer.singleShot.side_effect = lambda ms, fn: queue.append(fn)
-    monkeypatch.setattr("scubadive.app.QTimer", timer)
-    return queue
-
-
-def test_auto_click_is_opt_in_and_remembered(window):
-    assert window.auto_click.isHidden()
+def test_run_levels_are_opt_in_and_remembered(window, tmp_path):
+    assert window.run.isHidden()
     window.select("control")
-    assert not window.auto_click.isChecked()
+    assert window.level() == "review"
     assert window.go.text() == "Review action"
-    window.auto_click.click()
+    level(window, "clicks")
     assert window.go.text() == "Start task"
+    level(window, "all")
+    assert window.go.text() == "Run task"
     window.select("guide")
-    assert window.auto_click.isHidden()
+    assert window.run.isHidden()
     settings = QSettings(window.settings.fileName(), QSettings.IniFormat)
     reopened = Assistant(Provider("", "model"), settings)
     try:
         reopened.select("control")
-        assert reopened.auto_click.isChecked()
-        assert reopened.go.text() == "Start task"
-        reopened.auto_click.click()
-        assert reopened.go.text() == "Review action"
-        assert not window.settings.value("control/autoClick", type=bool)
+        assert reopened.level() == "all"
+        assert reopened.go.text() == "Run task"
     finally:
         reopened.close()
 
 
+def test_version_two_auto_click_setting_migrates(app, tmp_path):
+    settings = QSettings(str(tmp_path / "old.ini"), QSettings.IniFormat)
+    settings.setValue("control/autoClick", True)
+    window = Assistant(Provider(""), settings)
+    try:
+        assert window.level() == "clicks"
+        level(window, "review")
+        assert not settings.contains("control/autoClick")
+        assert settings.value("control/autonomy") == "review"
+    finally:
+        window.close()
+
+
 def test_click_still_waits_by_default(window, timers):
-    window.select("control")
-    guard = window.guard = Mock()
-    window.propose(frame(), Action("click", "Open", 20, 10))
+    guard = running(window, model=False)
+    window.propose(frame(), (Action("click", "Open", 20, 10),))
     assert window.review.approve.isVisible()
-    assert not timers
+    drain(timers)
     guard.send.assert_not_called()
 
 
-@pytest.mark.parametrize("kind", ["type", "press", "scroll"])
-def test_auto_click_only_applies_to_clicks(window, timers, kind):
-    window.select("control")
-    window.auto_click.click()
-    guard = window.guard = Mock()
-    step = {
-        "type": Action("type", "Write", text="Reef"),
-        "press": Action("press", "Next", key="tab"),
-        "scroll": Action("scroll", "Read", 20, 10, direction="down"),
-    }[kind]
-    window.propose(frame(), step)
+@pytest.mark.parametrize(
+    "step",
+    [
+        Action("type", "Write", text="Reef"),
+        Action("press", "Next", key="tab"),
+        Action("scroll", "Read", 20, 10, direction="down"),
+        Action("hotkey", "Save", keys="ctrl+s"),
+    ],
+)
+def test_auto_clicks_only_apply_to_clicks(window, timers, step):
+    guard = running(window, model=False)
+    level(window, "clicks")
+    window.propose(frame(), (step,))
     assert window.review.approve.isVisible()
-    assert not timers
+    drain(timers)
     guard.send.assert_not_called()
 
 
-@pytest.mark.parametrize("before_dispatch", [False, True])
-def test_cancel_prevents_scheduled_click(window, timers, before_dispatch):
-    window.select("control")
-    window.auto_click.click()
-    guard = window.guard = Mock()
-    window.propose(frame(), Action("click", "Open", 20, 10))
+@pytest.mark.parametrize("kind", ["click", "double_click", "right_click"])
+def test_auto_clicks_include_other_buttons(window, timers, kind):
+    guard = running(window, model=False)
+    level(window, "clicks")
+    step = Action(kind, "Open", 20, 10)
+    window.propose(frame(), (step,))
+    assert not window.review.approve.isVisible()
+    drain(timers)
+    guard.send.assert_called_once()
+
+
+def test_run_automatically_still_asks_before_sensitive_steps(window, timers):
+    guard = running(window, model=False)
+    level(window, "all")
+    f = frame()
+    typing = Action("type", "Write", text="Reef")
+    window.propose(f, (typing,))
+    drain(timers)
+    guard.send.assert_called_once_with(f, typing, first=True)
+    for risky in (
+        Action("hotkey", "Close", keys="alt+f4"),
+        Action("press", "Send", key="enter", confirm=True),
+        Action("click", "Delete", 3, 4, confirm=True),
+    ):
+        guard.send.reset_mock()
+        window.task = "Save the note"
+        window.propose(f, (risky,))
+        assert window.review.approve.isVisible()
+        assert "send, delete or close" in window.review.warning.text()
+        drain(timers)
+        guard.send.assert_not_called()
+        window.cancel()
+
+
+def test_sequence_runs_in_order_and_only_checks_the_screen_first(window, timers):
+    guard = running(window)
+    f = frame()
+    steps = (
+        Action("click", "Field", 20, 10),
+        Action("type", "Name", text="Reef"),
+        Action("press", "Save", key="enter"),
+    )
+    window.observe = Mock()
+    window.propose(f, steps)
+    assert window.review.approve.text() == "Approve 3 steps"
+    assert window.review.action.text().startswith("1. Click at (20, 10)")
+    window.approve()
+    drain(timers)
+    assert guard.send.call_args_list == [
+        call(f, steps[0], first=True),
+        call(f, steps[1], first=False),
+        call(f, steps[2], first=False),
+    ]
+    assert [h["kind"] for h in window.history] == ["click", "type", "press"]
+    window.observe.assert_called_once()
+
+
+def test_open_app_waits_inside_the_sequence(window, timers):
+    from scubadive.actions import local
+
+    guard = running(window, "Open Notepad", model=False)
+    steps = local("Open Notepad", "control", None, 800, 600)
+    window.propose(frame(), steps)
+    window.approve()
+    drain(timers)
+    assert [c.args[1].kind for c in guard.send.call_args_list] == ["press", "type", "press"]
+    assert "Input sent" in window.notice.text()
+
+
+def test_cancel_prevents_scheduled_click(window, timers):
+    guard = running(window, model=False)
+    level(window, "clicks")
+    window.propose(frame(), (Action("click", "Open", 20, 10),))
     assert window.marker.isVisible()
     assert not window.review.approve.isVisible()
-    if before_dispatch:
-        timers.pop(0)()  # Marker hidden, waiting for a fresh focus and screen check.
+    timers.pop(0)()  # The cursor arrives and approval starts the desktop checks.
     window.cancel()
-    window.propose(frame(), Action("press", "Next", key="tab"))
-    timers.pop(0)()
-    assert not timers
-    assert window.review.approve.isVisible()
+    drain(timers)
     guard.send.assert_not_called()
 
 
 def test_model_auto_clicks_until_a_non_click_step(window, timers):
-    window.provider = Provider("", "model")
-    window.select("control")
-    window.auto_click.click()
-    guard = window.guard = Mock()
+    guard = running(window)
+    level(window, "clicks")
     f = frame()
     steps = [
         Action("click", "File", 20, 10),
         Action("click", "Save as", 24, 45),
         Action("type", "Write", text="Reef"),
     ]
-    window.observe = lambda: window.propose(f, steps[len(window.history)])
+    window.observe = lambda: window.propose(f, (steps[len(window.history)],))
     window.observe()
-    while timers:
-        timers.pop(0)()
+    drain(timers)
     assert [c.args for c in guard.send.call_args_list] == [(f, steps[0]), (f, steps[1])]
-    assert window.pending == (f, steps[2])
+    assert window.pending == (f, (steps[2],))
     assert window.review.approve.isVisible()
 
 
-def test_model_auto_clicks_obey_step_limit(window, timers):
-    window.provider = Provider("", "model")
-    window.select("control")
-    window.auto_click.click()
-    guard = window.guard = Mock()
+def test_model_steps_obey_step_limit(window, timers):
+    guard = running(window)
+    level(window, "all")
     window.history = [{}] * (MAX_STEPS - 1)
     window.observe = Mock()
-    window.propose(frame(), Action("click", "Open", 20, 10))
-    while timers:
-        timers.pop(0)()
+    window.propose(frame(), (Action("click", "Open", 20, 10),))
+    drain(timers)
     guard.send.assert_called_once()
     window.observe.assert_not_called()
     assert "limit" in window.notice.text()
 
 
 def test_auto_click_stops_on_guard_error(window, timers):
-    window.select("control")
-    window.auto_click.click()
-    guard = window.guard = Mock()
+    guard = running(window, model=False)
+    level(window, "clicks")
     guard.send.side_effect = Problem("The target changed.")
-    window.propose(frame(), Action("click", "Open", 20, 10))
-    while timers:
-        timers.pop(0)()
+    window.propose(frame(), (Action("click", "Open", 20, 10),))
+    drain(timers)
     guard.send.assert_called_once()
     assert window.pending is None
     assert "target changed" in window.notice.text()
 
 
+def test_takeover_pauses_and_resume_looks_again(window, timers):
+    guard = running(window)
+    level(window, "all")
+    window.history = [{"kind": "click"}]
+    window.propose(frame(), (Action("click", "Open", 20, 10),))
+    window.interrupt(guard, "input")
+    assert window.paused and window.pending is None
+    assert window.task == "Save the note" and window.history == [{"kind": "click"}]
+    assert window.review.approve.text() == "Resume"
+    drain(timers)
+    guard.send.assert_not_called()
+    guard.close.assert_called_once()  # After the moment allowed for a second Esc.
+    window.observe = Mock()
+    window.review.approve.click()
+    drain(timers)
+    window.observe.assert_called_once()
+    assert not window.paused
+
+
+def test_escape_twice_ends_the_dive(window, timers):
+    guard = running(window)
+    window.session = [{"task": "Earlier", "result": "Done"}]
+    window.interrupt(guard, "esc")
+    assert window.paused
+    window.interrupt(guard, "esc")
+    assert not window.paused and window.task is None
+    assert window.session == []
+    assert "Dive ended" in window.notice.text()
+
+
+def test_input_from_an_old_guard_is_ignored(window):
+    running(window)
+    window.interrupt(Mock(), "input")
+    assert not window.paused
+
+
+def test_correction_is_sent_when_resuming(window, timers):
+    guard = running(window)
+    window.interrupt(guard, "input")
+    window.summon()
+    assert window.isVisible() and window.go.text() == "Resume"
+    window.edit.setText("Use the blue folder instead")
+    window.submit()
+    assert window.corrections == ["Use the blue folder instead"]
+    assert window.context()["corrections"] == ["Use the blue folder instead"]
+    assert window.task == "Save the note"
+    assert window.isHidden()
+
+
+def test_dive_remembers_results_for_follow_ups(window, timers):
+    running(window, "Find the weather")
+    window.propose(frame(), (Action("done", "It is sunny."),))
+    assert window.notice.text() == "It is sunny."
+    assert window.title.text() == "Anything else?"
+    assert window.stop.text() == "End dive" and window.stop.isVisible()
+    window.edit.setText("And tomorrow?")
+    window.submit()
+    assert window.context() == {"earlier": [{"task": "Find the weather", "result": "It is sunny."}]}
+    window.cancel()
+    window.stop.click()
+    assert window.session == [] and "Dive ended" in window.notice.text()
+    window.select("guide")
+    assert window.title.text() == "What should I point to?"
+
+
+def test_wait_looks_again_without_sending(window, timers, monkeypatch):
+    guard = running(window)
+    window.observe = Mock()
+    window.propose(frame(), (Action("wait", "Loading"),))
+    assert window.pending is None
+    drain(timers)
+    window.observe.assert_called_once()
+    guard.send.assert_not_called()
+    assert window.history == [{"kind": "wait", "message": "Loading"}]
+
+
+def test_push_to_talk_pauses_and_adds_a_correction(window, timers, monkeypatch):
+    recorder = Mock()
+    recorder.stop.return_value = b"wav"
+    monkeypatch.setattr("scubadive.audio.Recorder", lambda: recorder)
+    guard = running(window)
+    window.propose(frame(), (Action("click", "Open", 20, 10),))
+    window.hold()
+    assert window.paused and window.recorder is recorder
+    assert window.review.title.text() == "LISTENING"
+    window.background = lambda work, callback: callback("Pick the second one")
+    window.release()
+    assert window.edit.text() == "Pick the second one"
+    assert window.paused and window.isVisible()
+    window.submit()
+    assert window.corrections == ["Pick the second one"] and window.spoken
+    guard.send.assert_not_called()
+
+
+def test_missing_microphone_keeps_the_task_paused(window, timers, monkeypatch):
+    def broken():
+        raise Problem("No microphone detected.")
+
+    monkeypatch.setattr("scubadive.audio.Recorder", broken)
+    running(window)
+    window.hold()
+    assert window.paused and window.task == "Save the note"
+    assert "microphone" in window.notice.text()
+
+
 def test_guide_never_sends(window):
     window.select("control")
-    window.auto_click.click()
+    level(window, "all")
     window.select("guide")
+    window.task = "Show File"
     window.guard = Mock()
-    window.propose(frame(), Action("point", "Look here", 30, 30))
+    window.propose(frame(), (Action("point", "Look here", 30, 30),))
     assert window.marker.isVisible()
     window.later = lambda ms, fn: None
     window.dispatch(*window.pending)
     window.guard.send.assert_not_called()
 
 
+def test_guide_advances_when_the_person_clicks_the_marker(window, timers):
+    window.provider = Provider("", "model")
+    window.select("guide")
+    window.task = "Where is Save?"
+    window.propose(frame(), (Action("point", "Here", 30, 30),))
+    window.observe = Mock()
+    window.advance(window.generation - 1)
+    assert window.pending
+    window.advance(window.generation)
+    assert window.pending is None
+    drain(timers)
+    window.observe.assert_called_once()
+    assert window.history[0]["kind"] == "point"
+
+
 def test_limit(window):
     window.select("guide")
     window.provider = Provider("", "model")
+    window.task = "Where is Save?"
     window.history = [{}] * (MAX_STEPS - 1)
     window.later = lambda ms, fn: fn()
-    window.dispatch(frame(), Action("point", "Here", 10, 10))
+    window.dispatch(frame(), (Action("point", "Here", 10, 10),))
     assert "limit" in window.notice.text()
 
 
+def test_marker_glides_at_the_chosen_speed(window, timers):
+    running(window)
+    window.speed.setCurrentIndex(window.speed.findData("slow"))
+    window.propose(frame(), (Action("click", "Open", 400, 300),))
+    assert window.marker.isVisible()
+    assert window.marker.animation.duration() == 600
+    window.speed.setCurrentIndex(window.speed.findData("fast"))
+    assert window.settings.value("control/cursorSpeed") == "fast"
+
+
 def test_long_text_is_visible_at_review(window):
-    window.select("control")
-    step = Action("type", "Write to the current field", text="W" * 160)
-    window.propose(frame(), step)
+    running(window, model=False)
+    step = Action("type", "Write to the current field", text="W" * 300)
+    window.propose(frame(), (step,))
     label = window.review.action
     assert label.text().replace("\n", "") == step.label
     assert label.sizeHint().width() <= label.width()
@@ -221,11 +451,10 @@ def test_long_text_is_visible_at_review(window):
 
 
 def test_takeover_excludes_the_resized_review_panel(window, app):
-    window.select("control")
-    guard = window.guard = Mock()
+    guard = running(window, model=False)
     window.review.present("CONTROL", "Reading the screen…")
     app.processEvents()
-    window.propose(frame(), Action("click", "Choose this", 50, 50))
+    window.propose(frame(), (Action("click", "Choose this", 50, 50),))
     app.processEvents()
     panel = window.review
     panel.resize(panel.width(), panel.height() + 25)

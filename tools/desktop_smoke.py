@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QSettings, Qt, QTemporaryDir, QTimer
+from PySide6.QtCore import QProcess, QRect, QSettings, Qt, QTemporaryDir, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
@@ -14,7 +14,8 @@ def target(app):
     window.setWindowTitle("Scubadive test fixture")
     window.setStyleSheet("font-size: 28px; background: white; color: black;")
     layout = QVBoxLayout(window)
-    field = QLineEdit()
+    field = QLineEdit("Coral")
+    field.deselect()
     button = QPushButton("Snorkeling")
     layout.addWidget(field)
     layout.addWidget(button)
@@ -24,21 +25,26 @@ def target(app):
         QTimer.singleShot(500, app.quit)
 
     button.clicked.connect(lambda: received("clicked"))
-    field.textChanged.connect(lambda text: received("typed") if text == "Reef" else None)
+    field.textChanged.connect(lambda text: received("typed") if text == "CoralReef" else None)
+    field.selectionChanged.connect(
+        lambda: received("selected") if field.selectedText() == "Coral" else None
+    )
     window.setGeometry(70, 150, 360, 190)
     window.show()
     window.activateWindow()
     field.setFocus()
+    field.end(False)
     # A Windows venv can start Python through a redirector with a different PID.
     print(int(window.winId()), os.getpid(), flush=True)
     QTimer.singleShot(25000, app.quit)
     return app.exec()
 
 
-def exercise(panel, task, expected, *, automatic=False):
+def exercise(panel, task, expected, *, level="review"):
     # A fresh foreground target for each task keeps activation independent of prior input.
     panel.select("control")
-    panel.auto_click.setChecked(automatic)
+    panel.run.setCurrentIndex(panel.run.findData(level))
+    automatic = level != "review"
     panel.edit.setText(task)
     panel.go.click()
     child = QProcess()
@@ -50,7 +56,7 @@ def exercise(panel, task, expected, *, automatic=False):
                 break
         if not panel.pending:
             raise RuntimeError(f"No proposal for {expected}. {panel.notice.text()}")
-        frame, action = panel.pending
+        frame, (action, *_) = panel.pending
         hwnd, pid = map(int, bytes(child.readLine()).split())
         target_focus = (hwnd, pid) if sys.platform == "win32" else hwnd
         if frame.focus != target_focus:
@@ -73,7 +79,7 @@ def exercise(panel, task, expected, *, automatic=False):
                 break
         if bytes(child.readAllStandardOutput()).strip() != expected.encode():
             raise RuntimeError(f"Target did not receive {expected}. {panel.notice.text()}")
-        print(f"Verified {expected} in the test window (automatic={automatic})", flush=True)
+        print(f"Verified {expected} in the test window ({level})", flush=True)
     finally:
         panel.cancel()
         if not child.waitForFinished(1200):
@@ -99,10 +105,37 @@ def main():
     panel = Assistant(Provider(""), QSettings(temp.filePath("test.ini"), QSettings.IniFormat))
     panel.show()
     QTest.qWait(250)
+    excluded_from_capture(panel)
     exercise(panel, "Type Reef", "typed")
     exercise(panel, "Click Snorkeling", "clicked")
-    exercise(panel, "Click Snorkeling", "clicked", automatic=True)
+    exercise(panel, "Click Snorkeling", "clicked", level="clicks")
+    exercise(panel, "Press Ctrl+A", "selected")
+    exercise(panel, "Type Reef", "typed", level="all")
     panel.close()
+
+
+def excluded_from_capture(panel):
+    """With display affinity set, the review panel must not change a screenshot."""
+    from scubadive import desktop
+
+    if not panel.excluded:
+        notice = "::warning::" if os.getenv("GITHUB_ACTIONS") else ""
+        print(f"{notice}Windows did not exclude Scubadive from screen capture", flush=True)
+        return
+    panel.hide()
+    panel.review.present("CAPTURE CHECK", "This panel should not appear in screenshots.")
+    QTest.qWait(400)
+    shown = desktop.capture(False)
+    rect = panel.review.frameGeometry()
+    panel.review.hide()
+    QTest.qWait(400)
+    hidden = desktop.capture(False)
+    scale = shown.image.width() / shown.width * panel.review.devicePixelRatioF()
+    area = QRect(*(round(v * scale) for v in (rect.x(), rect.y(), rect.width(), rect.height())))
+    if desktop.changed(shown.image.copy(area), hidden.image.copy(area), 0.02):
+        raise RuntimeError("The review panel appeared in a screenshot")
+    panel.show()
+    print("Verified that Scubadive's panels stay out of screenshots", flush=True)
 
 
 if __name__ == "__main__":

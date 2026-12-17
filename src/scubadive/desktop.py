@@ -1,5 +1,6 @@
 """Primary screen capture, approval checks, and the live input boundary."""
 
+import math
 import sys
 from dataclasses import dataclass
 from threading import Event
@@ -7,7 +8,7 @@ from threading import Event
 from PySide6.QtCore import QBuffer, QIODevice, QRect, Qt
 from PySide6.QtGui import QGuiApplication, QImage
 
-from .actions import Problem, validate
+from .actions import SENDABLE, Problem, validate
 
 
 def pixels(image):
@@ -54,13 +55,20 @@ class Frame:
             raise Problem("Could not encode the screen.")
         return bytes(buf.data())
 
+    def point(self, x, y):
+        """Image pixel to physical desktop pixel."""
+        return (
+            int((x + 0.5) * self.width / self.image.width()),
+            int((y + 0.5) * self.height / self.image.height()),
+        )
+
     def target(self, action):
         if action.x is None:
             return None
-        return (
-            int((action.x + 0.5) * self.width / self.image.width()),
-            int((action.y + 0.5) * self.height / self.image.height()),
-        )
+        return self.point(action.x, action.y)
+
+    def targets(self, action):
+        return tuple(self.point(x, y) for x, y in action.points)
 
     def check(self, newer, action):
         validate(action.history(), "control", self.image.width(), self.image.height())
@@ -71,8 +79,8 @@ class Frame:
             newer.image.size(),
         ) or changed(self.image, newer.image, 0.01):
             raise Problem("Screen or focus changed. Request a new step.")
-        if action.x is not None:
-            area = QRect(action.x - 22, action.y - 22, 45, 45).intersected(self.image.rect())
+        for x, y in action.points:
+            area = QRect(x - 22, y - 22, 45, 45).intersected(self.image.rect())
             if changed(self.image.copy(area), newer.image.copy(area), 0.025):
                 raise Problem("The target changed. Request a new step.")
 
@@ -151,7 +159,14 @@ def sample():
 
 
 class Guard:
-    """Watch for takeover only during Control. No key values are stored or forwarded."""
+    """Watch for takeover only during Control. No key values are stored or forwarded.
+
+    `stop(guard, reason)` receives "esc" for the Escape key and "input" for any other physical key,
+    click, scroll or a deliberate mouse movement. After the first stop only Escape is
+    reported, so a second press can end the session.
+    """
+
+    MOVE = 30  # Physical pixels of pointer travel that count as taking over.
 
     def __init__(self, stop):
         from pynput import keyboard, mouse
@@ -159,10 +174,13 @@ class Guard:
         self.cancelled = Event()
         self.panel = QRect()
         self.sending = False
+        self.anchor = None
 
-        def cancel():
+        def trigger(reason):
+            if self.cancelled.is_set() and reason != "esc":
+                return
             self.cancelled.set()
-            stop()
+            stop(self, reason)
 
         def external(injected):
             # Windows flags synthetic input. X11 may also report it as physical.
@@ -170,19 +188,29 @@ class Guard:
 
         def key_down(key, injected=False):
             if external(injected):
-                cancel()
+                trigger("esc" if key == keyboard.Key.esc else "input")
 
         def click(x, y, button, pressed, injected=False):
             if pressed and external(injected) and not self.panel.contains(int(x), int(y)):
-                cancel()
+                trigger("input")
 
         def scroll(x, y, dx, dy, injected=False):
             if external(injected):
-                cancel()
+                trigger("input")
+
+        def move(x, y, injected=False):
+            # Cursor placement for our own input may not be flagged as injected.
+            if self.sending or injected or self.panel.contains(int(x), int(y)):
+                self.anchor = None
+                return
+            if self.anchor is None:
+                self.anchor = (x, y)
+            elif abs(x - self.anchor[0]) + abs(y - self.anchor[1]) > self.MOVE:
+                trigger("input")
 
         self.listeners = [
             keyboard.Listener(on_press=key_down),
-            mouse.Listener(on_click=click, on_scroll=scroll),
+            mouse.Listener(on_click=click, on_scroll=scroll, on_move=move),
         ]
         for listener in self.listeners:
             listener.start()
@@ -192,31 +220,90 @@ class Guard:
         for listener in self.listeners:
             listener.stop()
 
-    def send(self, frame, action):
-        if action.kind not in ("type", "press", "scroll", "click"):
+    def send(self, frame, action, first=True):
+        """Check, then send one input. Later steps in a sequence skip the screen check
+        because the first step is expected to change the screen."""
+        if action.kind not in SENDABLE:
             raise Problem("This step cannot send input.")
-        frame.check(capture(True), action)
+        if first:
+            frame.check(capture(True), action)
         if self.cancelled.is_set() or not all(t.is_alive() for t in self.listeners):
             raise Problem("Input monitoring stopped.")
-        if frame.focus != foreground():
+        focus = foreground()
+        if first and frame.focus != focus:
             raise Problem("Focus changed. Request a new step.")
         self.sending = True
-        point = frame.target(action)
+        self.anchor = None
+        points = frame.targets(action)
         if sys.platform == "win32":
             from .windows import send
 
-            send(action, point)
+            send(action, points)
         else:
-            from pynput import keyboard, mouse
+            x11_send(action, points)
 
-            if point is not None:
-                pointer = mouse.Controller()
-                pointer.position = point
-                if action.kind == "click":
-                    pointer.click(mouse.Button.left)
-                else:
-                    pointer.scroll(0, 3 if action.direction == "up" else -3)
-            elif action.kind == "type":
-                keyboard.Controller().type(action.text)
-            else:
-                keyboard.Controller().tap(getattr(keyboard.Key, action.key))
+
+class Watch:
+    """In Guide, notice when the person clicks near the marker. Clicks only, no keys."""
+
+    def __init__(self, point, radius, clicked):
+        from pynput import mouse
+
+        def click(x, y, button, pressed, injected=False):
+            if pressed and not injected and math.dist((x, y), point) <= radius:
+                clicked()
+                return False
+
+        self.listener = mouse.Listener(on_click=click)
+        self.listener.start()
+
+    def close(self):
+        self.listener.stop()
+
+
+PYNPUT_KEYS = {"esc": "esc", "pageup": "page_up", "pagedown": "page_down", "win": "cmd"}
+
+
+def pynput_key(name):
+    from pynput import keyboard
+
+    if len(name) == 1:
+        return name
+    if name in ("plus", "minus"):
+        return "+" if name == "plus" else "-"
+    return getattr(keyboard.Key, PYNPUT_KEYS.get(name, name))
+
+
+def x11_send(action, points):
+    import time
+
+    from pynput import keyboard, mouse
+
+    pointer = mouse.Controller()
+    keys = keyboard.Controller()
+    if points:
+        pointer.position = points[0]
+    match action.kind:
+        case "click":
+            pointer.click(mouse.Button.left)
+        case "double_click":
+            pointer.click(mouse.Button.left, 2)
+        case "right_click":
+            pointer.click(mouse.Button.right)
+        case "scroll":
+            pointer.scroll(0, 3 if action.direction == "up" else -3)
+        case "drag":
+            (x1, y1), (x2, y2) = points
+            pointer.press(mouse.Button.left)
+            for i in range(1, 13):
+                pointer.position = (x1 + (x2 - x1) * i // 12, y1 + (y2 - y1) * i // 12)
+                time.sleep(0.015)
+            pointer.release(mouse.Button.left)
+        case "type":
+            keys.type(action.text)
+        case "press":
+            keys.tap(pynput_key(action.key))
+        case "hotkey":
+            *mods, key = action.keys.split("+")
+            with keys.pressed(*(pynput_key(m) for m in mods)):
+                keys.tap(pynput_key(key))

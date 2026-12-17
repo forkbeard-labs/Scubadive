@@ -3,22 +3,33 @@
 import ctypes
 import os
 import subprocess
+import time
 from ctypes import wintypes
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractNativeEventFilter
+from PySide6.QtCore import QAbstractNativeEventFilter, QTimer
 
 from .actions import Problem
 
 
 class Hotkey(QAbstractNativeEventFilter):
-    """Reserve Ctrl+Alt+Space on the GUI thread without a persistent key listener."""
+    """Reserve Ctrl+Alt+Space on the GUI thread without a persistent key listener.
+
+    A tap calls `tap` on release. Holding Space for HOLD seconds calls `hold`, then
+    `release` when Space comes up, for push-to-talk.
+    """
 
     ID = 0x5344
+    HOLD = 0.35
 
-    def __init__(self, app, callback):
+    def __init__(self, app, tap, hold=None, release=None):
         super().__init__()
-        self.callback = callback
+        self.tap, self.hold, self.release = tap, hold, release
+        self.started = None
+        self.holding = False
+        self.timer = QTimer()
+        self.timer.setInterval(40)
+        self.timer.timeout.connect(self.poll)
         self.registered = bool(ctypes.windll.user32.RegisterHotKey(None, self.ID, 0x4003, 0x20))
         if self.registered:
             app.installNativeEventFilter(self)
@@ -28,11 +39,29 @@ class Hotkey(QAbstractNativeEventFilter):
         if bytes(event_type) in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
             msg = wintypes.MSG.from_address(int(message))
             if msg.message == 0x0312 and msg.wParam == self.ID:
-                self.callback()
+                self.pressed()
                 return True, 0
         return False, 0
 
+    def pressed(self):
+        if self.hold is None:
+            self.tap()
+        elif not self.timer.isActive():
+            self.started = time.monotonic()
+            self.holding = False
+            self.timer.start()
+
+    def poll(self):
+        down = bool(ctypes.windll.user32.GetAsyncKeyState(0x20) & 0x8000)
+        if down and not self.holding and time.monotonic() - self.started >= self.HOLD:
+            self.holding = True
+            self.hold()
+        elif not down:
+            self.timer.stop()
+            (self.release if self.holding else self.tap)()
+
     def unregister(self):
+        self.timer.stop()
         ctypes.windll.user32.UnregisterHotKey(None, self.ID)
 
 
@@ -84,28 +113,63 @@ class Input(ctypes.Structure):
     _fields_ = [("kind", ctypes.c_uint32), ("payload", Payload)]
 
 
+VK = {
+    "enter": 0x0D,
+    "tab": 0x09,
+    "space": 0x20,
+    "backspace": 0x08,
+    "delete": 0x2E,
+    "esc": 0x1B,
+    "left": 0x25,
+    "up": 0x26,
+    "right": 0x27,
+    "down": 0x28,
+    "home": 0x24,
+    "end": 0x23,
+    "pageup": 0x21,
+    "pagedown": 0x22,
+    "win": 0x5B,
+    "ctrl": 0x11,
+    "alt": 0x12,
+    "shift": 0x10,
+    "plus": 0xBB,
+    "minus": 0xBD,
+    **{f"f{n}": 0x6F + n for n in range(1, 13)},
+}
+# These keys share scan codes with the numeric keypad unless marked as extended.
+EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E, 0x5B}
+BUTTONS = {
+    "click": (2, 4),
+    "double_click": (2, 4, 2, 4),
+    "right_click": (8, 16),
+}
+
+
+def vk(name):
+    return VK[name] if name in VK else ord(name.upper())
+
+
+def keys(names):
+    """Press in order, release in reverse, as a person would for a shortcut."""
+    codes = [vk(name) for name in names]
+
+    def event(code, up):
+        flags = (2 if up else 0) | int(code in EXTENDED)
+        return Input(1, Payload(keyboard=Keyboard(code, 0, flags)))
+
+    return [event(c, False) for c in codes] + [event(c, True) for c in reversed(codes)]
+
+
 def inputs(action):
-    if action.kind == "click":
-        return [Input(0, Payload(mouse=Mouse(flags=flag))) for flag in (2, 4)]
+    if action.kind in BUTTONS:
+        return [Input(0, Payload(mouse=Mouse(flags=flag))) for flag in BUTTONS[action.kind]]
     if action.kind == "scroll":
         delta = 360 if action.direction == "up" else -360
         return [Input(0, Payload(mouse=Mouse(data=delta, flags=0x0800)))]
     if action.kind == "press":
-        vk = {
-            "enter": 13,
-            "space": 32,
-            "tab": 9,
-            "esc": 27,
-            "backspace": 8,
-            "left": 37,
-            "up": 38,
-            "right": 39,
-            "down": 40,
-        }[action.key]
-        return [
-            Input(1, Payload(keyboard=Keyboard(vk, 0, flag | int(37 <= vk <= 40))))
-            for flag in (0, 2)
-        ]
+        return keys([action.key])
+    if action.kind == "hotkey":
+        return keys(action.keys.split("+"))
     if action.kind == "type":
         raw = action.text.encode("utf-16-le")
         return [
@@ -116,14 +180,39 @@ def inputs(action):
     raise Problem("Unsupported input.")
 
 
-def send(action, point):
+def submit(events):
     user = ctypes.windll.user32
-    events = inputs(action)
-    if point is not None and not user.SetCursorPos(*point):
-        raise Problem("Windows blocked cursor movement.")
     sent = user.SendInput(len(events), (Input * len(events))(*events), ctypes.sizeof(Input))
     if sent != len(events):
         raise Problem("Windows blocked some input. Check the target and avoid elevated apps.")
+
+
+def drag(start, end):
+    import time
+
+    user = ctypes.windll.user32
+    if not user.SetCursorPos(*start):
+        raise Problem("Windows blocked cursor movement.")
+    submit([Input(0, Payload(mouse=Mouse(flags=2)))])
+    try:
+        # Move in small steps so applications see a drag, not a jump.
+        for i in range(1, 16):
+            time.sleep(0.015)
+            x = start[0] + (end[0] - start[0]) * i // 15
+            y = start[1] + (end[1] - start[1]) * i // 15
+            user.SetCursorPos(x, y)
+            submit([Input(0, Payload(mouse=Mouse(flags=1)))])
+    finally:
+        submit([Input(0, Payload(mouse=Mouse(flags=4)))])
+
+
+def send(action, points):
+    if action.kind == "drag":
+        drag(*points)
+        return
+    if points and not ctypes.windll.user32.SetCursorPos(*points[0]):
+        raise Problem("Windows blocked cursor movement.")
+    submit(inputs(action))
 
 
 # Static script only. The recording is binary stdin and never part of a command.
@@ -144,10 +233,9 @@ $engine.Dispose()
 
 
 def transcribe(wav):
-    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     try:
         result = subprocess.run(
-            [str(shell), "-NoProfile", "-NonInteractive", "-Command", DICTATE],
+            [str(powershell()), "-NoProfile", "-NonInteractive", "-Command", DICTATE],
             input=wav,
             capture_output=True,
             check=True,
@@ -160,3 +248,37 @@ def transcribe(wav):
     if not 0 < len(text) <= 500:
         raise Problem("No clear speech. Try recording a short phrase.")
     return text
+
+
+# Static script only. The answer arrives as UTF-8 on stdin and is never part of a command.
+SPEAK = """
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new($false))
+$text = $reader.ReadToEnd()
+$voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+try { $voice.SetOutputToDefaultAudioDevice() } catch { exit 3 }
+$voice.Speak($text)
+$voice.Dispose()
+"""
+
+
+def powershell():
+    return Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+
+
+def speak(text):
+    """Read a short answer aloud with the offline Windows voice. Returns the process."""
+    try:
+        process = subprocess.Popen(
+            [str(powershell()), "-NoProfile", "-NonInteractive", "-Command", SPEAK],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        process.stdin.write(text[:500].encode("utf-8"))
+        process.stdin.close()
+    except (OSError, KeyError) as e:
+        raise Problem("Windows speech output is unavailable.") from e
+    return process

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtGui import QImage
 
-from scubadive.actions import Action, Problem, local, locate, validate
+from scubadive.actions import Action, Problem, local, locate, parse, validate
 from scubadive.desktop import Frame
 
 
@@ -15,11 +15,26 @@ from scubadive.desktop import Frame
         {"kind": "click", "x": 100, "y": 1},
         {"kind": "click", "x": 1, "y": -1},
         {"kind": "type", "text": "send\n"},
-        {"kind": "type", "text": "a" * 161},
+        {"kind": "type", "text": "a" * 301},
         {"kind": "press", "key": "ctrl+v"},
+        {"kind": "press", "key": "f13"},
         {"kind": "press", "key": "enter", "other": "action"},
         {"kind": "scroll", "x": 5, "y": 5, "direction": "left"},
         {"kind": "exec", "text": "print(1)"},
+        {"kind": "hotkey", "keys": "s"},
+        {"kind": "hotkey", "keys": "ctrl"},
+        {"kind": "hotkey", "keys": "ctrl+ctrl+s"},
+        {"kind": "hotkey", "keys": "ctrl+s+v"},
+        {"kind": "hotkey", "keys": "win+r"},
+        {"kind": "hotkey", "keys": "Windows+R"},
+        {"kind": "hotkey", "keys": "ctrl+shift+escape"},
+        {"kind": "hotkey", "keys": ["ctrl", "s"]},
+        {"kind": "drag", "x": 1, "y": 1, "to_x": 5},
+        {"kind": "drag", "x": 1, "y": 1, "to_x": 5, "to_y": 100},
+        {"kind": "double_click", "x": 1},
+        {"kind": "click", "x": 1, "y": 1, "confirm": "yes"},
+        {"kind": "done", "confirm": True},
+        {"kind": "wait", "seconds": 5},
     ],
 )
 def test_bad_action(fields):
@@ -42,15 +57,93 @@ def test_words_need_unique_label_on_one_line():
             locate(rows, q)
 
 
+@pytest.mark.parametrize(
+    ("keys", "canonical", "sensitive"),
+    [
+        ("Control+Shift+t", "ctrl+shift+t", False),
+        ("shift+ctrl+T", "ctrl+shift+t", False),
+        ("ctrl++", "ctrl+plus", False),
+        ("Ctrl + Page Down", "ctrl+pagedown", False),
+        ("alt+F4", "alt+f4", True),
+        ("Shift+Del", "shift+delete", True),
+        ("ctrl+enter", "ctrl+enter", True),
+        ("win+e", "win+e", False),
+    ],
+)
+def test_shortcuts(keys, canonical, sensitive):
+    action = validate({"kind": "hotkey", "keys": keys, "message": "Go"}, "control", 10, 10)
+    assert action.keys == canonical
+    assert action.sensitive is sensitive
+    assert action.label.startswith("Press ")
+    # The canonical form must survive the round trip through the history check.
+    assert validate(action.history(), "control", 10, 10) == action
+
+
+def test_confirm_flag_marks_a_step_for_review():
+    data = {"kind": "click", "x": 1, "y": 2, "message": "Send", "confirm": True}
+    action = validate(data, "control", 10, 10)
+    assert action.sensitive
+    assert action.history()["confirm"] is True
+    quiet = validate({**data, "confirm": False}, "control", 10, 10)
+    assert not quiet.sensitive and "confirm" not in quiet.history()
+
+
+def test_new_pointer_actions():
+    drag = validate(
+        {"kind": "drag", "x": 1, "y": 2, "to_x": 8, "to_y": 9, "message": "Move"},
+        "control",
+        10,
+        10,
+    )
+    assert drag.points == ((1, 2), (8, 9))
+    assert drag.label == "Drag from (1, 2) to (8, 9)"
+    double = validate({"kind": "double_click", "x": 3, "y": 4, "message": "Open"}, "control", 9, 9)
+    assert double.label == "Double-click at (3, 4)"
+    assert validate(
+        {"kind": "press", "key": "Escape", "message": "Close"}, "control", 9, 9
+    ).key == ("esc")
+
+
+def test_sequences():
+    click = {"kind": "click", "x": 1, "y": 1, "message": "Field"}
+    typing = {"kind": "type", "text": "Reef", "message": "Name"}
+    enter = {"kind": "press", "key": "enter", "message": "Save"}
+    steps = parse({"steps": [click, typing, enter]}, "control", 10, 10)
+    assert [a.kind for a in steps] == ["click", "type", "press"]
+    assert parse(click, "control", 10, 10)[0].kind == "click"
+    for bad in (
+        {"steps": []},
+        {"steps": [click, typing, enter, enter]},
+        {"steps": [typing, click]},
+        {"steps": [typing, {"kind": "done", "message": "Saved"}]},
+        {"steps": [click], "message": "extra"},
+        {"steps": "click"},
+    ):
+        with pytest.raises(Problem):
+            parse(bad, "control", 10, 10)
+    with pytest.raises(Problem):
+        parse({"steps": [{"kind": "point", "x": 1, "y": 1, "message": "Here"}]}, "guide", 10, 10)
+
+
 def test_local_commands():
     def command(task):
-        return local(task, "control", b"", 100, 200)
+        (action,) = local(task, "control", b"", 100, 200)
+        return action
 
     assert command("Type Hello!").text == "Hello!"
     assert command("press TAB").key == "tab"
+    assert command("Press Delete").key == "delete"
+    assert command("Press Ctrl+S").keys == "ctrl+s"
     assert command("scroll down").y == 100
-    with pytest.raises(Problem):
-        command("Press Delete")
+    assert [a.kind for a in local("Open Notepad", "control", b"", 100, 200)] == [
+        "press",
+        "wait",
+        "type",
+        "press",
+    ]
+    for bad in ("Press F13", "Press Win+R", "Jump around"):
+        with pytest.raises(Problem):
+            command(bad)
 
 
 def test_frame_coordinates_and_staleness():
@@ -72,6 +165,20 @@ def test_frame_coordinates_and_staleness():
     changed.fill(0xFFFFFF)
     with pytest.raises(Problem, match="Screen"):
         f.check(replace(f, image=changed), Action("press", "Enter", key="enter"))
+
+
+def test_drag_checks_both_ends():
+    image = QImage(200, 100, QImage.Format_RGB32)
+    image.fill(0)
+    f = Frame(image, 400, 200, 1)
+    drag = Action("drag", "Move", 10, 10, to_x=180, to_y=80)
+    assert f.targets(drag) == ((21, 21), (361, 161))
+    moved = image.copy()
+    for i in range(175, 186):
+        for j in range(75, 86):
+            moved.setPixel(i, j, 0xFFFFFF)
+    with pytest.raises(Problem, match="target"):
+        f.check(replace(f, image=moved), drag)
 
 
 @pytest.mark.parametrize("fmt", [QImage.Format_Grayscale8, QImage.Format_RGB888])
@@ -107,8 +214,12 @@ def test_ocr_uses_logical_resolution_and_maps_back():
     text = text_image(raw, 2.0)
     assert text.size() == ocean.size()
     small = raw.scaled(ocean.width() // 2, ocean.height() // 2)
-    action = local("Click Ocean", "control", small, small.width(), small.height(), text)
+    (action,) = local("Click Ocean", "control", small, small.width(), small.height(), text)
     assert 25 <= action.x < 95 and 27 < action.y < 50
+    (double,) = local("Double click Ocean", "control", small, small.width(), small.height(), text)
+    assert double.kind == "double_click" and (double.x, double.y) == (action.x, action.y)
+    (right,) = local("right-click Ocean", "control", small, small.width(), small.height(), text)
+    assert right.kind == "right_click"
 
 
 def test_text_image_is_bounded():
@@ -119,3 +230,49 @@ def test_text_image_is_bounded():
     assert text_image(huge, 2.0).width() == TEXT_SIZE
     normal = QImage(1920, 1080, QImage.Format_RGB32)
     assert text_image(normal, 1.0).size() == normal.size()
+
+
+def test_guard_reports_takeover_reasons(monkeypatch):
+    import sys
+    import types
+
+    from scubadive import desktop
+
+    made = {}
+
+    class Listener:
+        def __init__(self, **callbacks):
+            made.update(callbacks)
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+        def is_alive(self):
+            return True
+
+    esc = object()
+    fake = types.SimpleNamespace(
+        keyboard=types.SimpleNamespace(Listener=Listener, Key=types.SimpleNamespace(esc=esc)),
+        mouse=types.SimpleNamespace(Listener=Listener),
+    )
+    monkeypatch.setitem(sys.modules, "pynput", fake)
+    reasons = []
+    guard = desktop.Guard(lambda g, reason: reasons.append((g, reason)))
+    made["on_move"](10, 10)
+    made["on_move"](20, 20)
+    assert reasons == []  # Small travel is not a takeover.
+    guard.sending = True
+    made["on_move"](500, 500)
+    guard.sending = False
+    made["on_move"](505, 505, True)
+    assert reasons == []  # Our own and injected movement never counts.
+    made["on_move"](10, 10)
+    made["on_move"](60, 60)
+    assert reasons == [(guard, "input")]
+    made["on_press"](object())
+    assert len(reasons) == 1  # Only Escape is reported after the first stop.
+    made["on_press"](esc)
+    assert reasons[-1] == (guard, "esc")

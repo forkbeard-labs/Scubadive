@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .actions import Problem, prompt, validate
+from .actions import Problem, parse, prompt
 
 OPENAI = "https://api.openai.com/v1"
 OLLAMA = "http://127.0.0.1:11434"
@@ -161,9 +161,12 @@ class Provider:
             raise Problem("Try a shorter, clear recording.")
         return text
 
-    def plan(self, task, mode, jpeg, width, height, history):
+    def plan(self, task, mode, jpeg, width, height, history, context=None):
+        """Ask for the next action or short sequence. Context holds corrections, earlier
+        tasks in this session and visible elements, when available."""
+        request = {"task": task, "history": history, **(context or {})}
         content = [
-            {"type": "text", "text": json.dumps({"task": task, "history": history})},
+            {"type": "text", "text": json.dumps(request, ensure_ascii=False)},
             {
                 "type": "image_url",
                 "image_url": {
@@ -187,4 +190,4 @@ class Provider:
             action = json.loads(result["choices"][0]["message"]["content"])
         except (ValueError, KeyError, IndexError, TypeError) as e:
             raise Problem("Expected one JSON action from a vision model.") from e
-        return validate(action, mode, width, height)
+        return parse(action, mode, width, height)

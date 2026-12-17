@@ -25,7 +25,7 @@ def test_blocked_input(monkeypatch):
     dll.user32.SetCursorPos.return_value = True
     dll.user32.SendInput.return_value = 0
     with pytest.raises(Problem, match="Windows blocked"):
-        windows.send(Action("click", "Click", 5, 6), (10, 12))
+        windows.send(Action("click", "Click", 5, 6), ((10, 12),))
     dll.user32.SetCursorPos.assert_called_once_with(10, 12)
 
 
@@ -50,3 +50,94 @@ $voice.Dispose()
     )
     text = windows.transcribe(audio.read_bytes())
     assert "hello" in text.lower()
+
+
+def test_shortcut_and_button_inputs():
+    save = windows.inputs(Action("hotkey", "Save", keys="ctrl+shift+s"))
+    assert [k.payload.keyboard.vk for k in save] == [0x11, 0x10, 0x53, 0x53, 0x10, 0x11]
+    assert [k.payload.keyboard.flags for k in save] == [0, 0, 0, 2, 2, 2]
+    start = windows.inputs(Action("press", "Start", key="win"))
+    assert [(k.payload.keyboard.vk, k.payload.keyboard.flags) for k in start] == [
+        (0x5B, 1),
+        (0x5B, 3),
+    ]
+    f5 = windows.inputs(Action("hotkey", "Reload", keys="ctrl+f5"))
+    assert [k.payload.keyboard.vk for k in f5] == [0x11, 0x74, 0x74, 0x11]
+    double = windows.inputs(Action("double_click", "Open", 1, 1))
+    assert [m.payload.mouse.flags for m in double] == [2, 4, 2, 4]
+    right = windows.inputs(Action("right_click", "Menu", 1, 1))
+    assert [m.payload.mouse.flags for m in right] == [8, 16]
+
+
+def test_drag_moves_in_steps_and_always_releases(monkeypatch):
+    dll = Mock()
+    monkeypatch.setattr(ctypes, "windll", dll, raising=False)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    dll.user32.SetCursorPos.return_value = True
+    sent = []
+
+    def send_input(count, events, size):
+        sent.extend(events[i].payload.mouse.flags for i in range(count))
+        return 0 if len(sent) == 3 else count
+
+    dll.user32.SendInput.side_effect = send_input
+    with pytest.raises(Problem):
+        windows.send(Action("drag", "Move", 1, 1, to_x=5, to_y=5), ((10, 10), (100, 40)))
+    # A blocked move must still release the button.
+    assert sent[0] == 2 and sent[-1] == 4
+    dll.user32.SetCursorPos.assert_any_call(10, 10)
+
+
+def test_hotkey_tap_and_hold(monkeypatch):
+    dll = Mock()
+    monkeypatch.setattr(ctypes, "windll", dll, raising=False)
+    dll.user32.RegisterHotKey.return_value = 1
+    clock = [100.0]
+    monkeypatch.setattr(windows.time, "monotonic", lambda: clock[0])
+    tap, hold, release = Mock(), Mock(), Mock()
+    hotkey = windows.Hotkey(Mock(), tap, hold, release)
+    down = dll.user32.GetAsyncKeyState
+
+    down.return_value = 0x8000
+    hotkey.pressed()
+    clock[0] += 0.1
+    hotkey.poll()
+    down.return_value = 0
+    hotkey.poll()
+    tap.assert_called_once()
+    hold.assert_not_called()
+
+    down.return_value = 0x8000
+    hotkey.pressed()
+    clock[0] += 0.5
+    hotkey.poll()
+    hold.assert_called_once()
+    hotkey.poll()
+    hold.assert_called_once()
+    down.return_value = 0
+    hotkey.poll()
+    release.assert_called_once()
+    tap.assert_called_once()
+
+
+def test_speech_output_sends_text_on_stdin(monkeypatch):
+    started = {}
+
+    class Process:
+        def __init__(self, args, **kwargs):
+            started["args"] = args
+            self.stdin = Mock()
+
+    monkeypatch.setenv("SystemRoot", "C:/Windows")
+    monkeypatch.setattr(windows.subprocess, "Popen", Process)
+    process = windows.speak("Café saved")
+    assert "Café saved" not in " ".join(started["args"])
+    process.stdin.write.assert_called_once_with("Café saved".encode())
+    process.stdin.close.assert_called_once()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows speech output only")
+def test_windows_speech_output_runs():
+    process = windows.speak("Hello")
+    # Exit code 3 means the runner has no audio device. The script itself loaded.
+    assert process.wait(timeout=60) in (0, 3)
