@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
     paths:
       - '.github/workflows/installer.yml'
       - 'packaging/windows/**'
@@ -36,6 +37,9 @@ jobs:
             choco install innosetup --yes --no-progress
           }
           $version = .\.venv\Scripts\python.exe -c "import importlib.metadata as m; print(m.version('scubadive'))"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Release tag must match the packaged version v$version"
+          }
           & $compiler "/DVersion=$version" packaging/windows/installer.iss 2>&1 | Tee-Object setup.log
           if ($LASTEXITCODE -ne 0) {
             Get-Content setup.log -Tail 5 | ForEach-Object { Write-Host "::error::$_" }
@@ -47,7 +51,7 @@ jobs:
         run: |
           $asset = 'Scubadive-Setup-x64.exe'
           $hash = (Get-FileHash "dist/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $asset" | Set-Content -Encoding ascii "dist/$asset.sha256"
+          "$hash  $asset`n" | Set-Content -NoNewline -Encoding ascii "dist/$asset.sha256"
           Write-Host "::notice::SHA256 $hash"
       - uses: actions/upload-artifact@v6
         with:
@@ -55,3 +59,33 @@ jobs:
           path: dist/Scubadive-Setup-x64.exe*
           compression-level: 0
           if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/releases
+      - uses: actions/download-artifact@v7
+        with:
+          name: Scubadive-Windows-x64
+          path: assets
+      - name: Verify the tested installer and publish the release
+        working-directory: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset=Scubadive-Setup-x64.exe
+          sha256sum --check "$asset.sha256"
+          notes="../docs/releases/$GITHUB_REF_NAME.md"
+          test -s "$notes"
+          printf '\n### Installer SHA-256\n\n`%s`\n' "$(cut -d' ' -f1 "$asset.sha256")" >> "$notes"
+          gh release create "$GITHUB_REF_NAME" "$asset" "$asset.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "Scubadive $GITHUB_REF_NAME for Windows" --notes-file "$notes"

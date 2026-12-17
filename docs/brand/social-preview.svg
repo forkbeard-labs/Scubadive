@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title description">
+  <title id="title">Scubadive</title>
+  <desc id="description">A manta ray swims through sunlit teal water. Voice and screen control for Windows. You approve every action.</desc>
+  <defs>
+    <radialGradient id="sea" cx=".82" cy="-.05" r=".89" gradientTransform="matrix(1 0 0 1.56 0 0)">
+      <stop stop-color="#baffea"/><stop offset=".15" stop-color="#36cec5"/><stop offset=".4" stop-color="#08738a"/><stop offset=".67" stop-color="#093454"/><stop offset="1" stop-color="#06162b"/>
+    </radialGradient>
+    <linearGradient id="rays" x2="0" y2="1">
+      <stop stop-color="#c6fff3" stop-opacity=".52"/><stop offset="1" stop-color="#61e8e0" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fin" x1=".7" y1=".04" x2=".25" y2=".94">
+      <stop stop-color="#134967"/><stop offset=".46" stop-color="#082345"/><stop offset="1" stop-color="#04132c"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".8" y1="0" x2=".3" y2="1">
+      <stop stop-color="#a7ffee"/><stop offset=".7" stop-color="#25a9c0"/><stop offset="1" stop-color="#1b547b"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#06162b" stop-opacity=".9"/><stop offset=".5" stop-color="#06162b" stop-opacity=".35"/><stop offset=".78" stop-color="#06162b" stop-opacity="0"/>
+    </linearGradient>
+    <path id="fish" d="M0 0Q11-9 27-1L34-6L32 0L34 5L27 1Q11 9 0 0"/>
+    <path id="spark" d="M0-7Q1 0 6 0Q1 1 0 7Q-1 1-6 0Q-1 0 0-7"/>
+    <g id="bubbles" fill="none" stroke="#84fff1">
+      <circle cx="4" cy="-9" r="7"/><circle cx="-8" cy="-29" r="4"/><circle cx="4" cy="-40" r="2"/>
+    </g>
+    <g id="dust" fill="#afffed">
+      <circle r="2"/><circle cx="72" cy="52" r="1.5"/><circle cx="152" cy="9" r="1"/>
+      <circle cx="183" cy="112" r="2.5"/><circle cx="103" cy="90" r="1"/><circle cx="18" cy="61" r="1.3"/>
+      <circle cx="162" cy="49" r="1.7"/><circle cx="33" cy="103" r="1"/>
+    </g>
+  </defs>
+  <path fill="url(#sea)" d="M0 0h1280v640H0z"/>
+  <g fill="url(#rays)">
+    <path opacity=".5" d="M931 0H986L420 480H200ZM1010 0h25L648 445H517ZM1061 0h102L968 542H622ZM1185 0h11l-85 517h-96ZM1224 0h56v335l-85 45Z"/>
+    <path opacity=".26" d="M870 0h19L364 324H264ZM1049 0h32L782 426H655ZM1099 0h44L984 367H887ZM1176 0h32L1121 476H915Z"/>
+  </g>
+  <path fill="#acfff0" opacity=".32" d="M729 0h539l-95 8 33 3-137 6 62-10-150 4-68 16 54-18-191 16 105-14ZM961 33l62-10 64 4-42 4ZM1110 41l120-18 29 5Z"/>
+  <path fill="url(#shade)" d="M0 0h1280v640H0z"/>
+  <g opacity=".47">
+    <use xlink:href="#dust" transform="translate(645 74) rotate(12)"/>
+    <use xlink:href="#dust" transform="translate(990 101) scale(1.4)"/>
+    <use xlink:href="#dust" transform="translate(600 305) scale(.85)"/>
+    <use xlink:href="#dust" transform="translate(1130 393) rotate(61)"/>
+    <use xlink:href="#dust" transform="translate(422 495) scale(1.35)"/>
+    <use xlink:href="#dust" transform="translate(1118 475) rotate(153)"/>
+    <use xlink:href="#dust" transform="translate(220 55) scale(1.4)"/>
+  </g>
+  <g fill="#053456" opacity=".83" transform="translate(676 180) rotate(-16)">
+    <use xlink:href="#fish"/><use xlink:href="#fish" transform="translate(37 -15) scale(.64)"/>
+    <use xlink:href="#fish" transform="translate(62 3) scale(.83)"/><use xlink:href="#fish" transform="translate(13 22) scale(.7)"/>
+    <use xlink:href="#fish" transform="translate(91 -13) scale(.55)"/><use xlink:href="#fish" transform="translate(-27 13) scale(.49)"/>
+  </g>
+  <!-- The cephalic fins, swept wings and long whip tail of a reef manta. -->
+  <g transform="translate(919 303) rotate(-13)">
+    <path fill="#04162f" d="M65 18C183 36 199 215 400 215C201 222 166 49 62 34Z"/>
+    <path fill="url(#fin)" stroke="url(#edge)" stroke-width="3" stroke-linejoin="round" d="M-162-18Q-177-23-188-44Q-171-36-139-39C-29-53 32-197 253-139C183-125 149-65 137-29Q124 4 93 27C105 91 53 164 108 220C-15 179-48 94-104 43Q-146 40-174 53Q-174 36-156 25Q-165 2-162-18Z"/>
+    <path fill="#195878" d="M-134-28C-12-34 45-183 253-139C139-144 76-105 20-55Q-40 2-134-28"/>
+    <path fill="url(#edge)" d="M-133-36C-27-50 43-194 253-139C37-171 0-35-133-36Z"/>
+    <path fill="#0b3557" d="M-94 42C-31 46 14 165 108 220C7 185-34 92-94 42Z"/>
+    <path fill="#205777" d="M-145-17Q-89-14-47-26Q-72 0-113 1ZM-140 29Q-98 8-42 20Q-72 28-80 49Q-105 28-140 29Z"/>
+    <path fill="#50c4c5" d="M-186-43Q-169-33-137-38Q-151-32-157-26Q-176-26-186-43ZM-172 50Q-166 36-136 32Q-164 44-172 50Z"/>
+    <path fill="#0a304f" d="M71 32Q87 16 125 16L94 32L105 60Z"/>
+    <g fill="#62c1cd" opacity=".78">
+      <circle cx="-133" cy="-17" r="3.6"/><circle cx="-125" cy="22" r="3.5"/>
+      <circle cx="-12" cy="-43" r="3.8"/><circle cx="7" cy="-53" r="3"/><circle cx="20" cy="-69" r="4"/>
+      <circle cx="32" cy="-63" r="2"/><circle cx="49" cy="-85" r="3"/><circle cx="66" cy="-91" r="3.3"/>
+      <circle cx="90" cy="-106" r="2.8"/><circle cx="78" cy="-112" r="2"/><circle cx="114" cy="-112" r="2"/>
+      <circle cx="-49" cy="62" r="3"/><circle cx="-34" cy="72" r="3.5"/><circle cx="-24" cy="91" r="2.5"/>
+      <circle cx="-11" cy="96" r="2"/><circle cx="-8" cy="110" r="2"/><circle cx="12" cy="122" r="2.4"/>
+    </g>
+  </g>
+  <path fill="#073550" d="M0 605Q120 530 288 595T704 574Q845 517 967 550Q1156 598 1280 448V640H0Z"/>
+  <path fill="#092941" d="M0 556C153 526 242 635 487 601S821 576 931 589S1156 529 1280 510V640H0Z"/>
+  <path fill="#06182f" d="M0 586C172 535 312 652 558 623S752 598 903 620S1174 542 1280 557V640H0Z"/>
+  <g fill="#06203c" transform="translate(863 507) rotate(-25)">
+    <use xlink:href="#fish" transform="scale(.8)"/><use xlink:href="#fish" transform="translate(40 -10) scale(1.23)"/>
+    <use xlink:href="#fish" transform="translate(25 14) scale(.65)"/><use xlink:href="#fish" transform="translate(76 22) scale(.5)"/>
+  </g>
+  <use xlink:href="#bubbles" transform="translate(705 330)" opacity=".79"/>
+  <use xlink:href="#bubbles" transform="translate(1158 486) scale(.86)" opacity=".62"/>
+  <g fill="#a9fff3"><use xlink:href="#spark" x="625" y="248"/><use xlink:href="#spark" x="1189" y="330"/><use xlink:href="#spark" x="776" y="453"/></g>
+  <image xlink:href="../../src/scubadive/logo.svg" x="86" y="122" width="102" height="102"/>
+  <g font-family="Open Sans, sans-serif" fill="white">
+    <text x="78" y="339" style="font-size:100px;font-weight:800;letter-spacing:-5px">Scubadive</text>
+    <text x="85" y="411" style="font-size:34px;font-weight:600;letter-spacing:-1px">Voice and screen control for Windows</text>
+    <text x="85" y="466" fill="#76f6d8" style="font-size:31px;font-weight:500;letter-spacing:-.6px">You approve every action.</text>
+  </g>
+</svg>

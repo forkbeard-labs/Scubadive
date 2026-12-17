@@ -1,52 +1,53 @@
+![Scubadive — Voice and screen control for Windows. You approve every action.](docs/brand/social-preview.png)
+
+**[Download for Windows x64](https://github.com/forkbeard-labs/Scubadive/releases/latest/download/Scubadive-Setup-x64.exe)** · [Release notes and checksum](https://github.com/forkbeard-labs/Scubadive/releases/latest) · [Use Ollama](#use-ollama) · [Run from source](docs/windows.md#run-from-source)
+
 # Scubadive
 
-A Windows desktop assistant you can talk to or type into. Find a control on screen, follow a visual guide, or approve a mouse or keyboard action. Scubadive starts locally and works without a model or an API key.
+Scubadive is an open-source Windows desktop assistant. Say or type `Show File` to highlight a menu, or `Click File` to review a click before it happens. Built-in commands use local English text recognition. **No account, API key or AI model required.**
 
-![Scubadive reviewing a step in the built-in practice log](docs/practice.png)
+![Scubadive finds Bookmark, marks the target, waits for Approve once and clicks the button. The dive log confirms the save.](docs/demo.gif)
 
-This is an independent, MIT-licensed prototype inspired by OpenAI Skydive. See [research and design](docs/research.md) for sources, design decisions and differences.
+*Control mode with a sample dive log, recorded on an isolated X11 desktop using the local text recognizer. The Windows version also includes speech input and a global shortcut.*
 
-## Start on Windows
+## Get started on Windows
 
-Target platform is Windows 10 22H2 or Windows 11, x64. Use a regular desktop account. Keep the target app on your **primary monitor** and avoid elevated windows.
+1. **Install.** Run [Scubadive-Setup-x64.exe](https://github.com/forkbeard-labs/Scubadive/releases/latest/download/Scubadive-Setup-x64.exe) on Windows 10 22H2 or Windows 11 x64. The per-user installer bundles Python, Qt and English OCR. The executable is unsigned, so Windows may show a publisher warning. [Check the download](docs/windows.md#verify-the-installer) before running it.
+2. **Practice.** Open **Scubadive** from Start. Choose **Try task**, **Approve text**, then **Approve click**. Only the [built-in practice log](docs/practice.png) changes.
+3. **Try a real task.** Open a blank Notepad document on your **primary monitor**. In **Control**, enter `Type Hello`, choose **Review action**, then click inside Notepad during the three-second countdown. Check the preview and choose **Approve once**. Look for `Hello` in Notepad.
 
-1. Extract the whole project to a writable folder. Double-click **Start Scubadive.cmd**.
-2. If needed, the launcher offers to install [uv](https://docs.astral.sh/uv/getting-started/installation/) with Windows Package Manager. It uses uv to get Python 3.12 and the locked packages in a project-local environment. First launch needs internet.
-3. In **Practice**, press **Try task**, **Approve text**, then **Approve click**. This changes only the in-memory sample dive log.
-4. Open a blank Notepad document. In **Control**, enter `Type Hello`, choose **Review action**, and click inside Notepad during the three-second countdown. Check the preview, then choose **Approve once**. The text should appear in Notepad.
+**Ctrl+Alt+Space** brings back the panel or stops a live task. During Control review, pressing any key, scrolling or clicking outside the panel cancels the proposal. The other application still receives that input. **Stop** discards pending steps. It cannot undo a completed action.
 
-If you prefer PowerShell or need console diagnostics, run these commands from the project folder. Skip the first line if uv is installed. Reopen PowerShell after installing it.
+## What can I say or type?
 
-```powershell
-winget install --exact --id astral-sh.uv
-uv run --locked --python 3.12 python -m scubadive
-```
-
-**Ctrl+Alt+Space** brings back the panel on Windows or stops a live task. A busy shortcut is reported in the title bar. **Stop** discards pending steps. During Control review, any key (including Esc), a scroll or a click outside the panel also cancels. Input still reaches the other application. Stopping cannot undo an action already sent.
-
-## Using it locally
-
-| Mode | Try | What happens |
+| Mode | Example | Result |
 | --- | --- | --- |
-| Practice | `Save a note: Turtle at 12 m`, `Clear note` | Rehearse approval using a sample log without screen capture or desktop input. |
-| Guide | `Show File`, `Find Save as` | Find a unique visible text label and show a click-through ring. You perform the action. |
-| Control | `Click File` | Review the detected position before one left click. |
-| Control | `Type Hello`, `Press Tab` | Send printable text or one key to the focused application. |
-| Control | `Scroll down`, `Scroll up` | Scroll three ticks over the center of the main display. |
+| Practice | `Save a note: Turtle at 12 m` or `Clear note` | Rehearse approvals without capturing the screen or sending desktop input. |
+| Guide | `Show File` or `Find Save as` | Highlight one visible label. You can click through the ring. |
+| Control | `Click File` | Preview the target and approve one left click. |
+| Control | `Type Hello` or `Press Tab` | Send printable text or one key to the focused app. |
+| Control | `Scroll down` or `Scroll up` | Scroll three ticks at the center of the primary display. |
 
-Keys are Enter, Tab, Space, Backspace, arrows and Esc. Local commands are literal and run one at a time. The bundled English Tesseract engine matches whole words on one line and rejects ambiguous labels. For an absent or duplicate match, try a longer unique label. The primary screen is sampled at up to 1440 pixels on the long edge. Small or stylized text may be missed.
+Select **Mic** to speak. Choose **Finish recording** or wait up to 15 seconds, then edit the transcript before submitting. See [Windows troubleshooting](docs/windows.md#troubleshooting) for microphone, shortcut and launch issues.
 
-**Mic** starts a recording. Press **Finish recording** or wait up to 15 seconds. Edit the transcript before starting. Windows uses the installed System.Speech dictation engine via Windows PowerShell 5.1. For recognition issues check microphone access for desktop apps, speech language features under Windows Settings, and the default input device. Typed commands work without speech. Install the [Microsoft Visual C++ x64 runtime](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) if Qt reports missing runtime DLLs.
+Without a model, give one literal command at a time. Supported keys include Enter, Tab, Space, Backspace, the arrows and Esc. Tesseract looks for whole words on one line and rejects duplicate matches. Try a longer unique label for repeated text. Small or stylized labels can be hard to read because the longest screen edge is sampled at up to 1440 pixels.
 
-## Optional natural-language tasks
+## Use Ollama
 
-**Ollama on Windows** — Open Ollama, then double-click **Start with Ollama.cmd**. Scubadive queries `127.0.0.1:11434`, selects the only local model or offers a choice, and checks for vision support before starting. This launcher uses local Windows speech and ignores provider environment variables. Try Guide with “Where is the Start button?” while your taskbar is visible.
+For natural-language tasks, install [Ollama](https://ollama.com/download/windows) and download a local **vision** model separately. Check the installed names with `ollama list`.
 
-A large model can take several minutes to load. Scubadive waits up to five minutes between reads on local model requests and requests JSON with thinking off for Qwen3 on Ollama. If the connection fails, check `ollama list` in PowerShell. If inference times out, check `ollama ps` and available memory. The regular launcher still works without a model.
+1. Start Ollama and open **Scubadive with Ollama** from the Windows Start menu. From source, double-click **Start with Ollama.cmd**.
+2. Choose a model if prompted. Scubadive queries `127.0.0.1:11434`, checks for vision support and uses Windows speech. This shortcut ignores provider environment variables.
+3. In **Guide**, ask “Where is the Start button?” with the taskbar visible. Follow the marker, then choose **Next step** to send an updated screen.
 
-### Manual configuration
+In **Control**, each approval sends one input. The planner then receives a fresh screen to check the result. A task ends on a final answer, rejection, error, interruption or after eight steps. Models can make mistakes. Verify each proposed step and the result.
 
-Set a vision model to replace the literal planner in Guide and Control. The endpoint must accept OpenAI-compatible Chat Completions with image URLs containing base64 JPEG data and produce one JSON object per step. For example, with a compatible local vision server already running and its model installed, use PowerShell in the project folder.
+A large model can take minutes to load. Scubadive allows five minutes between reads from local models and asks Qwen3 on Ollama for JSON with thinking off. If a request times out, check `ollama ps` and available memory.
+
+<details>
+<summary>Configure an OpenAI-compatible vision or speech server manually</summary>
+
+The vision endpoint must support Chat Completions with base64 JPEG image URLs and one JSON object per step. With a local server running, set the installed model name and run these commands from a source checkout in PowerShell.
 
 ```powershell
 $env:SCUBADIVE_BASE_URL = "http://127.0.0.1:11434/v1"
@@ -54,29 +55,36 @@ $env:SCUBADIVE_MODEL = "qwen2.5vl:7b"
 uv run --locked --python 3.12 python -m scubadive
 ```
 
-For OpenAI, leave `SCUBADIVE_BASE_URL` unset, provide `OPENAI_API_KEY` through your environment, and set `SCUBADIVE_MODEL` to a vision model available to your account, such as `gpt-4.1-mini`. API fees may apply. To use hosted speech instead of Windows speech, set `SCUBADIVE_VOICE_MODEL` (for example `whisper-1`). A custom endpoint uses only `SCUBADIVE_API_KEY` when supplied, and must use HTTPS unless on loopback. Both models share one base URL. No .env file is loaded.
+For OpenAI, leave `SCUBADIVE_BASE_URL` unset, provide `OPENAI_API_KEY` through your environment and set `SCUBADIVE_MODEL` to a vision model available to your account, such as `gpt-4.1-mini`. API fees may apply. Set `SCUBADIVE_VOICE_MODEL` (for example `whisper-1`) for hosted speech.
 
-Try “Show me how to change the zoom” in Guide. Follow each marker, then press **Next step** to share the updated screen. In Control, each approval sends one input, then the planner gets a fresh screen to check the result. A task stops on a final answer, rejection, error, interruption or eight steps. Model output can be wrong. Verify the outcome yourself.
+Custom endpoints use only `SCUBADIVE_API_KEY` when supplied and require HTTPS except on loopback. Both models share one base URL. Scubadive does not load a `.env` file.
 
-### Data and safety
+</details>
 
-- By default, screenshots and speech are processed locally. The app does not save a task log, recordings or screenshots to disk.
-- With a vision model, starting Guide or Control sends the **entire primary screen**, task and step history to the configured server. The first submission is before any action approval. Close sensitive windows and notifications first. A voice model sends the recorded WAV to that server even in Practice. The provider may retain data. Stopping ignores late results but cannot recall requests.
-- The model can propose only a small set of actions. Review the actual text, key or highlighted target. Screen content can mislead the model. Avoid terminals, passwords, purchases and sensitive workflows. Input goes to your real desktop. This is not a sandbox.
-- Scubadive monitors input for takeover during Control and does not log keystrokes. It rechecks focus and visual changes before acting. These checks can reject animations or miss small changes. Do not switch windows mid-step.
+## Privacy and limits
 
-## Development
+- **Local by default.** Scubadive processes speech and screenshots locally by default and does not save task logs, recordings or screenshots to disk.
+- **Check where your screen goes.** With a vision model enabled, starting Guide or Control sends the **entire primary screen**, task and step history to the configured server **before the first action approval**. Close private windows and notifications first. A configured speech model receives the recorded audio even in Practice. Providers may retain data. Stopping cannot recall requests.
+- **Use a regular desktop account.** Avoid elevated windows, terminals, passwords, purchases and sensitive tasks. Scubadive sends real desktop input. Screen content can mislead a model.
+- **Keep the target in focus.** During Control, Scubadive watches for manual input without logging keystrokes. It checks focus and visual changes before acting. Animations may cause a stop, and small changes can go undetected.
+
+## Contribute
+
+[![Windows and Ubuntu checks](https://github.com/forkbeard-labs/Scubadive/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/forkbeard-labs/Scubadive/actions/workflows/check.yml)
+[![Windows installer](https://github.com/forkbeard-labs/Scubadive/actions/workflows/installer.yml/badge.svg?branch=main)](https://github.com/forkbeard-labs/Scubadive/actions/workflows/installer.yml)
+
+See the [Windows build and verification guide](docs/windows.md) for source setup, installer builds and interactive checks. The [test workflow](.github/workflows/check.yml) runs on Windows and Ubuntu, including a live desktop test on Windows.
 
 ```sh
 uv sync --locked --python 3.12
 uv run --locked pytest -q -rs
-uv run --locked ruff check src tests
-uv run --locked ruff format --check src tests
+uv run --locked ruff check src tests tools packaging/windows
+uv run --locked ruff format --check src tests tools packaging/windows
 uv build
 ```
 
-The test suite uses Qt offscreen and a loopback model fixture. A separate Windows CI check opens a disposable app and verifies a real click and text entry. See [Windows verification](docs/windows.md) for interactive checks. The [CI workflow](.github/workflows/check.yml) targets Windows and Ubuntu. The Linux X11 adapter is experimental and needs X11 libraries, a C compiler and Linux input headers. On Linux the mic requires a configured speech server. Wayland and macOS desktop control are unsupported.
+The experimental Linux adapter requires X11 libraries, a C compiler and Linux input headers. Linux speech requires a configured transcription server. Wayland and macOS desktop control are unsupported.
 
-Contributions are welcome. Include a regression test for changes to input validation, approval, cancellation or coordinate mapping. Use synthetic screens and transcripts in bug reports.
+[Report a bug](https://github.com/forkbeard-labs/Scubadive/issues) with synthetic screens and transcripts. Include a regression test with changes to validation, approval, cancellation or coordinate mapping.
 
-[MIT license](LICENSE) for Scubadive. Dependencies retain their own licenses, including [Qt for Python](https://doc.qt.io/qtforpython-6/licenses.html).
+Scubadive is an independent project inspired by OpenAI Skydive. Read the [research and design notes](docs/research.md) for sources and differences. Scubadive uses the [MIT license](LICENSE). [Third-party components](packaging/windows/Third-party.txt) retain their own licenses.
