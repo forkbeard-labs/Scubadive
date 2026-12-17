@@ -139,9 +139,37 @@ def elements(width, height, hwnd=None):
         # apartment closes. A failure keeps no traceback that would hold them.
         try:
             return collect(width, height, hwnd)
-        except Exception:
-            pass
+        except Exception as e:
+            failure(e)
         return []
+    finally:
+        if owned:
+            comtypes.CoUninitialize()
+
+
+LAST_ERROR = ""
+
+
+def failure(error):
+    """Keep only a short description for diagnostics, never the traceback."""
+    global LAST_ERROR
+    LAST_ERROR = f"{type(error).__name__}: {error}"[:300]
+
+
+def warm():
+    """Generate the comtypes wrapper ahead of the first step. Run in a thread."""
+    import comtypes
+
+    try:
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+        owned = True
+    except OSError:
+        owned = False
+    try:
+        try:
+            automation()
+        except Exception as e:
+            failure(e)
     finally:
         if owned:
             comtypes.CoUninitialize()

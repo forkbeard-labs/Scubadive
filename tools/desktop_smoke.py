@@ -99,7 +99,9 @@ def accessible(frame):
     found = desktop.elements(frame)
     took = time.monotonic() - start
     if not any(e["name"] == "Snorkeling" and e["role"] == "button" for e in found):
-        raise RuntimeError(f"UI Automation did not report the button: {found[:10]}")
+        from scubadive.access import LAST_ERROR
+
+        raise RuntimeError(f"UI Automation did not report the button: {LAST_ERROR} {found[:10]}")
     print(f"Verified UI Automation: {len(found)} controls in {took:.2f} s", flush=True)
 
 

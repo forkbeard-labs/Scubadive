@@ -151,26 +151,23 @@ def test_windows_speech_output_runs():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows UI Automation only")
-def test_accessibility_finds_a_qt_button(app):
-    from threading import Thread
-
-    from PySide6.QtWidgets import QPushButton
+def test_accessibility_finds_a_button_in_another_window():
+    import subprocess
+    from pathlib import Path
 
     from scubadive import access
 
-    button = QPushButton("Bathyscaphe")
-    button.setGeometry(120, 160, 240, 60)
-    button.show()
-    button.raise_()
-    button.activateWindow()
-    app.processEvents()
-    found = []
-    # UI Automation calls back into this process, so keep the GUI thread responsive.
-    worker = Thread(target=lambda: found.extend(access.elements(4000, 4000, int(button.winId()))))
-    worker.start()
-    while worker.is_alive():
-        app.processEvents()
-        worker.join(0.02)
-    button.close()
-    names = {(e["name"], e["role"]) for e in found}
-    assert ("Bathyscaphe", "button") in names
+    fixture = Path(__file__).parents[1] / "tools" / "desktop_smoke.py"
+    # The test session uses Qt's offscreen platform, so the window comes from a child.
+    child = subprocess.Popen(
+        [sys.executable, str(fixture), "--target"], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        hwnd = int(child.stdout.readline().split()[0])
+        access.warm()
+        found = access.elements(4000, 4000, hwnd)
+        names = {(e["name"], e["role"]) for e in found}
+        assert ("Snorkeling", "button") in names, access.LAST_ERROR or found[:10]
+    finally:
+        child.kill()
+        child.wait(5)

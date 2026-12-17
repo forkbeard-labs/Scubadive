@@ -3,7 +3,7 @@
 import math
 import sys
 from dataclasses import dataclass
-from threading import Event
+from threading import Event, Thread
 
 from PySide6.QtCore import QBuffer, QIODevice, QRect, Qt
 from PySide6.QtGui import QGuiApplication, QImage
@@ -153,19 +153,34 @@ def capture(control, ocr=False):
     return Frame(fit(raw, MODEL_SIZE), raw.width(), raw.height(), focus, text)
 
 
-def elements(frame):
+def warm():
+    """Prepare Windows UI Automation in the background so the first step is not slow."""
+    if sys.platform == "win32":
+        from .access import warm
+
+        Thread(target=warm, daemon=True).start()
+
+
+def elements(frame, timeout=2.5):
     """Visible named controls in image coordinates, from Windows UI Automation.
 
-    Runs in a background thread. Empty off Windows or when accessibility data fails.
+    Empty off Windows, on failure, or when an unresponsive application keeps the
+    accessibility tree from answering within the timeout.
     """
     if sys.platform != "win32":
         return []
     from .access import elements as read
 
+    result = []
+    worker = Thread(target=lambda: result.extend(read(frame.width, frame.height)), daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        return []
     sx = frame.image.width() / frame.width
     sy = frame.image.height() / frame.height
     found = []
-    for element in read(frame.width, frame.height):
+    for element in list(result):
         x = min(frame.image.width() - 1, int(element["x"] * sx))
         y = min(frame.image.height() - 1, int(element["y"] * sy))
         found.append({**element, "x": x, "y": y})

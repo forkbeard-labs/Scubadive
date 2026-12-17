@@ -277,13 +277,14 @@ def named(elements, label):
 
 def local(task, mode, image, width, height, text=None, elements=()):
     """Built-in commands. Accessible names come first, then OCR on `text`, which is
-    the screen at logical resolution."""
+    the screen at logical resolution. `elements` may be a list or a function that
+    reads them, so commands without a label never wait for accessibility data."""
     source = image if text is None else text
 
     def find(label):
         if not words(label):
             raise Problem("Specify the words visible in the label.")
-        hits = named(elements, label)
+        hits = named(elements() if callable(elements) else elements, label)
         if len(hits) > 1:
             raise Problem(f"Found {len(hits)} controls named {label}. Try a unique label.")
         if hits:

@@ -82,6 +82,7 @@ class Assistant(Panel):
         # Where Windows supports it, our own windows never appear in screenshots, so the
         # review panel and cursor can stay on screen while Scubadive looks and acts.
         self.excluded = all([exclude_from_capture(w) for w in (self, self.review, self.marker)])
+        desktop.warm()
         self.select("practice")
         QShortcut(QKeySequence("Escape"), self, self.escape)
 
@@ -737,14 +738,22 @@ class Assistant(Panel):
         self.set_panel()
 
         def plan():
-            found = desktop.elements(frame)
             if self.provider.model:
+                found = desktop.elements(frame)
                 if found:
                     context["elements"] = [e for e in found if e["role"] != "text"][:80]
                 return self.provider.plan(
                     task, mode, frame.jpeg(), image.width(), image.height(), history, context
                 )
-            return local(task, mode, image, image.width(), image.height(), frame.text, found)
+            return local(
+                task,
+                mode,
+                image,
+                image.width(),
+                image.height(),
+                frame.text,
+                lambda: desktop.elements(frame),
+            )
 
         self.background(plan, lambda actions: self.propose(frame, actions))
 
