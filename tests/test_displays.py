@@ -1,8 +1,11 @@
 """Several displays with mixed scaling, simulated with Qt's offscreen platform."""
 
 import json
+import os
 import subprocess
 import sys
+
+import pytest
 
 SCRIPT = """
 import json
@@ -61,17 +64,27 @@ CONFIG = {
 }
 
 
+PROBE = """
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+print(len(app.screens()))
+"""
+
+
+def run(script, config):
+    env = {**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={config}"}
+    return subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60, env=env
+    )
+
+
 def test_two_displays_with_mixed_scaling(tmp_path):
     config = tmp_path / "screens.json"
     config.write_text(json.dumps(CONFIG))
-    env = {"QT_QPA_PLATFORM": f"offscreen:configfile={config}"}
-    result = subprocess.run(
-        [sys.executable, "-c", SCRIPT],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env={**__import__("os").environ, **env},
-    )
+    probe = run(PROBE, config)
+    if probe.returncode or probe.stdout.strip() != "2":
+        pytest.skip(f"Qt cannot simulate two displays here (exit {probe.returncode})")
+    result = run(SCRIPT, config)
     assert result.returncode == 0, result.stderr[-2000:]
     found = json.loads(result.stdout.strip().splitlines()[-1])
     assert found["names"] == ["main", "side"]
