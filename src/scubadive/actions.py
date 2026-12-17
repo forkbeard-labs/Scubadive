@@ -237,10 +237,11 @@ def tesseract_rows(tsv):
         yield key, row["text"], x, y, w, h
 
 
-def locate(rows, label):
-    def words(text):
-        return re.findall(r"\w+", text.casefold())
+def words(text):
+    return re.findall(r"\w+", text.casefold())
 
+
+def locate(rows, label):
     lines = {}
     for key, text, x, y, w, h in rows:
         for word in words(text):
@@ -260,11 +261,33 @@ def locate(rows, label):
     return hits[0]
 
 
-def local(task, mode, image, width, height, text=None):
-    """Built-in commands. OCR runs on `text` when given, at logical resolution."""
+def named(elements, label):
+    """Centers of accessible controls whose name is exactly these words."""
+    target = words(label)
+    hits = []
+    for element in elements:
+        if words(element["name"]) != target:
+            continue
+        point = element["x"], element["y"]
+        # A button and the text inside it report nearly the same center.
+        if all(abs(point[0] - x) + abs(point[1] - y) > 12 for x, y in hits):
+            hits.append(point)
+    return hits
+
+
+def local(task, mode, image, width, height, text=None, elements=()):
+    """Built-in commands. Accessible names come first, then OCR on `text`, which is
+    the screen at logical resolution."""
     source = image if text is None else text
 
     def find(label):
+        if not words(label):
+            raise Problem("Specify the words visible in the label.")
+        hits = named(elements, label)
+        if len(hits) > 1:
+            raise Problem(f"Found {len(hits)} controls named {label}. Try a unique label.")
+        if hits:
+            return hits[0]
         x, y = find_label(source, label)
         if source is image:
             return x, y

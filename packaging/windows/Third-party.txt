@@ -12,6 +12,7 @@ https://github.com/forkbeard-labs/Scubadive .
 
 The English recognition model comes from Tesseract tessdata_fast under
 Apache 2.0. See https://github.com/tesseract-ocr/tessdata_fast .
-Tesseract and Leptonica are included via tesserocr. The PyInstaller
-bootloader is distributed with the PyInstaller license exception.
+Tesseract and Leptonica are included via tesserocr. comtypes (MIT) provides
+Windows UI Automation access. The PyInstaller bootloader is distributed with
+the PyInstaller license exception.
 See https://pyinstaller.org/en/stable/license.html .

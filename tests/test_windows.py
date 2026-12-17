@@ -138,6 +138,39 @@ def test_speech_output_sends_text_on_stdin(monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows speech output only")
 def test_windows_speech_output_runs():
-    process = windows.speak("Hello")
-    # Exit code 3 means the runner has no audio device. The script itself loaded.
-    assert process.wait(timeout=60) in (0, 3)
+    import subprocess
+
+    result = subprocess.run(
+        [str(windows.powershell()), "-NoProfile", "-NonInteractive", "-Command", windows.SPEAK],
+        input="Hello from Scubadive".encode(),
+        capture_output=True,
+        timeout=60,
+    )
+    # Exit code 3 means the runner has no audio output. The script itself loaded.
+    assert result.returncode in (0, 3), result.stderr.decode(errors="replace")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows UI Automation only")
+def test_accessibility_finds_a_qt_button(app):
+    from threading import Thread
+
+    from PySide6.QtWidgets import QPushButton
+
+    from scubadive import access
+
+    button = QPushButton("Bathyscaphe")
+    button.setGeometry(120, 160, 240, 60)
+    button.show()
+    button.raise_()
+    button.activateWindow()
+    app.processEvents()
+    found = []
+    # UI Automation calls back into this process, so keep the GUI thread responsive.
+    worker = Thread(target=lambda: found.extend(access.elements(4000, 4000, int(button.winId()))))
+    worker.start()
+    while worker.is_alive():
+        app.processEvents()
+        worker.join(0.02)
+    button.close()
+    names = {(e["name"], e["role"]) for e in found}
+    assert ("Bathyscaphe", "button") in names

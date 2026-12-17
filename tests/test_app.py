@@ -1,3 +1,5 @@
+import sys
+import types
 from unittest.mock import Mock, call
 
 import pytest
@@ -211,7 +213,8 @@ def test_sequence_runs_in_order_and_only_checks_the_screen_first(window, timers)
     window.observe = Mock()
     window.propose(f, steps)
     assert window.review.approve.text() == "Approve 3 steps"
-    assert window.review.action.text().startswith("1. Click at (20, 10)")
+    shown = window.review.action.text().replace("\n", "")
+    assert shown.startswith("1. Click at (20, 10)2. Type")
     window.approve()
     drain(timers)
     assert guard.send.call_args_list == [
@@ -363,10 +366,16 @@ def test_wait_looks_again_without_sending(window, timers, monkeypatch):
     assert window.history == [{"kind": "wait", "message": "Loading"}]
 
 
+def fake_audio(monkeypatch, recorder):
+    # Qt Multimedia needs system codecs that headless runners may lack.
+    module = types.SimpleNamespace(Recorder=recorder)
+    monkeypatch.setitem(sys.modules, "scubadive.audio", module)
+
+
 def test_push_to_talk_pauses_and_adds_a_correction(window, timers, monkeypatch):
     recorder = Mock()
     recorder.stop.return_value = b"wav"
-    monkeypatch.setattr("scubadive.audio.Recorder", lambda: recorder)
+    fake_audio(monkeypatch, lambda: recorder)
     guard = running(window)
     window.propose(frame(), (Action("click", "Open", 20, 10),))
     window.hold()
@@ -385,7 +394,7 @@ def test_missing_microphone_keeps_the_task_paused(window, timers, monkeypatch):
     def broken():
         raise Problem("No microphone detected.")
 
-    monkeypatch.setattr("scubadive.audio.Recorder", broken)
+    fake_audio(monkeypatch, broken)
     running(window)
     window.hold()
     assert window.paused and window.task == "Save the note"

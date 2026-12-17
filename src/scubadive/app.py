@@ -737,11 +737,14 @@ class Assistant(Panel):
         self.set_panel()
 
         def plan():
+            found = desktop.elements(frame)
             if self.provider.model:
+                if found:
+                    context["elements"] = [e for e in found if e["role"] != "text"][:80]
                 return self.provider.plan(
                     task, mode, frame.jpeg(), image.width(), image.height(), history, context
                 )
-            return local(task, mode, image, image.width(), image.height(), frame.text)
+            return local(task, mode, image, image.width(), image.height(), frame.text, found)
 
         self.background(plan, lambda actions: self.propose(frame, actions))
 

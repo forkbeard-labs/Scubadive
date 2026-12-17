@@ -276,3 +276,19 @@ def test_guard_reports_takeover_reasons(monkeypatch):
     assert len(reasons) == 1  # Only Escape is reported after the first stop.
     made["on_press"](esc)
     assert reasons[-1] == (guard, "esc")
+
+
+def test_accessible_names_come_before_ocr():
+    menu = {"name": "File", "role": "menu item", "x": 12, "y": 8}
+    # No image at all: the accessible name must be enough.
+    (click,) = local("Click file", "control", None, 100, 100, elements=[menu])
+    assert (click.x, click.y) == (12, 8)
+    inner = {"name": "File", "role": "text", "x": 14, "y": 9}
+    (point,) = local("Show File", "guide", None, 100, 100, elements=[menu, inner])
+    assert (point.x, point.y) == (12, 8)
+    other = {"name": "File", "role": "button", "x": 80, "y": 60}
+    with pytest.raises(Problem, match="2 controls"):
+        local("Click File", "control", None, 100, 100, elements=[menu, other])
+    save_as = {"name": "Save As...", "role": "menu item", "x": 30, "y": 40}
+    (click,) = local("Click save as", "control", None, 100, 100, elements=[save_as])
+    assert (click.x, click.y) == (30, 40)

@@ -25,6 +25,12 @@ def check_install():
     image = QImage(str(Path(sys._MEIPASS) / "ocean.png")).convertToFormat(QImage.Format_RGB32)
     if image.isNull() or not find_label(image, "Ocean"):
         return 3
+    if sys.platform == "win32":
+        # UI Automation generates its comtypes wrapper on first use, outside the bundle.
+        from scubadive.access import automation
+
+        if automation().GetRootElement() is None:
+            return 5
     return 0
 
 

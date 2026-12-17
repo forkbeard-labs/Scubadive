@@ -153,6 +153,25 @@ def capture(control, ocr=False):
     return Frame(fit(raw, MODEL_SIZE), raw.width(), raw.height(), focus, text)
 
 
+def elements(frame):
+    """Visible named controls in image coordinates, from Windows UI Automation.
+
+    Runs in a background thread. Empty off Windows or when accessibility data fails.
+    """
+    if sys.platform != "win32":
+        return []
+    from .access import elements as read
+
+    sx = frame.image.width() / frame.width
+    sy = frame.image.height() / frame.height
+    found = []
+    for element in read(frame.width, frame.height):
+        x = min(frame.image.width() - 1, int(element["x"] * sx))
+        y = min(frame.image.height() - 1, int(element["y"] * sy))
+        found.append({**element, "x": x, "y": y})
+    return found
+
+
 def sample():
     """A small, cheap view of the primary screen for detecting when it stops changing."""
     return thumbnail(grab(primary()))

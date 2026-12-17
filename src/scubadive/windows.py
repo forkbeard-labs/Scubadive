@@ -257,9 +257,10 @@ Add-Type -AssemblyName System.Speech
 $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new($false))
 $text = $reader.ReadToEnd()
 $voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
-try { $voice.SetOutputToDefaultAudioDevice() } catch { exit 3 }
-$voice.Speak($text)
-$voice.Dispose()
+try {
+    $voice.SetOutputToDefaultAudioDevice()
+    $voice.Speak($text)
+} catch { exit 3 } finally { $voice.Dispose() }
 """
 
 

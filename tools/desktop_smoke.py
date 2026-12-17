@@ -65,7 +65,9 @@ def exercise(panel, task, expected, *, level="review"):
             x, y = frame.target(action)
             scale = QApplication.primaryScreen().devicePixelRatio()
             if not (70 <= x / scale <= 430 and 245 <= y / scale <= 340):
-                raise RuntimeError("OCR location is outside the test button")
+                raise RuntimeError("The target is outside the test button")
+            if sys.platform == "win32":
+                accessible(frame)
         if child.canReadLine():
             raise RuntimeError("Input arrived before the target preview")
         if automatic:
@@ -85,6 +87,20 @@ def exercise(panel, task, expected, *, level="review"):
         if not child.waitForFinished(1200):
             child.kill()
             child.waitForFinished(3000)
+
+
+def accessible(frame):
+    """Windows UI Automation should report the fixture's button by name."""
+    import time
+
+    from scubadive import desktop
+
+    start = time.monotonic()
+    found = desktop.elements(frame)
+    took = time.monotonic() - start
+    if not any(e["name"] == "Snorkeling" and e["role"] == "button" for e in found):
+        raise RuntimeError(f"UI Automation did not report the button: {found[:10]}")
+    print(f"Verified UI Automation: {len(found)} controls in {took:.2f} s", flush=True)
 
 
 def main():
