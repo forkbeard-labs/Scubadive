@@ -25,6 +25,13 @@ def check_install():
     image = QImage(str(Path(sys._MEIPASS) / "ocean.png")).convertToFormat(QImage.Format_RGB32)
     if image.isNull() or not find_label(image, "Ocean"):
         return 3
+    # Live mode loads these on demand, so check that they were bundled.
+    from websockets.sync.client import connect
+
+    from scubadive import liveaudio, realtime
+
+    if not (connect and liveaudio.Mic and realtime.Live):
+        return 6
     if sys.platform == "win32":
         # UI Automation generates its comtypes wrapper on first use, outside the bundle.
         from scubadive.access import automation
