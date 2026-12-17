@@ -295,7 +295,9 @@ $file = $env:SCUBADIVE_LISTEN_WAV
 if ($file) { $engine.SetInputToWaveFile($file) }
 else { try { $engine.SetInputToDefaultAudioDevice() } catch { exit 3 } }
 while ($true) {
-    $result = $engine.Recognize([TimeSpan]::FromSeconds(10))
+    # The recognizer throws once its input ends, such as a recording or a removed mic.
+    try { $result = $engine.Recognize([TimeSpan]::FromSeconds(10)) }
+    catch { if ($file) { break } else { exit 3 } }
     if ($result -and $result.Confidence -ge 0.4) {
         $out.WriteLine($result.Text)
         $out.Flush()
