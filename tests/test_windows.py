@@ -155,6 +155,7 @@ def test_accessibility_finds_a_button_in_another_window():
     import subprocess
     import time
     from pathlib import Path
+    from threading import Thread
 
     from scubadive import access
 
@@ -165,10 +166,18 @@ def test_accessibility_finds_a_button_in_another_window():
     )
     try:
         hwnd = int(child.stdout.readline().split()[0])
-        access.warm()
+
+        def read():
+            # Like the app, read from a fresh worker thread with its own apartment.
+            found = []
+            worker = Thread(target=lambda: found.extend(access.elements(4000, 4000, hwnd)))
+            worker.start()
+            worker.join(10)
+            return found
+
         # A brand-new Qt window needs a moment before its accessibility provider answers.
         for _ in range(40):
-            found = access.elements(4000, 4000, hwnd)
+            found = read()
             names = {(e["name"], e["role"]) for e in found}
             if ("Snorkeling", "button") in names:
                 break
