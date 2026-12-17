@@ -26,6 +26,10 @@ QLabel#title { font-size: 21px; font-weight: bold; }
 QLabel#quiet { color: #adbfcd; font-size: 13px; }
 QLabel#tag { color: #65e7ce; font-size: 12px; font-weight: bold; }
 QLabel#error { color: #ffad94; }
+QCheckBox { spacing: 8px; font-weight: 600; color: #c4d4e0; }
+QCheckBox:checked { color: #65e7ce; }
+QCheckBox::indicator { width: 16px; height: 16px; }
+QCheckBox::indicator:unchecked { background: #07111e; border: 1px solid #8da6b5; border-radius: 4px; }
 QPushButton { background: #203549; border: 1px solid #324759; border-radius: 9px;
               font-weight: 600; padding: 9px 13px; }
 QPushButton:hover { background: #2d475b; }
@@ -249,12 +253,12 @@ class Review(Panel):
         self.approve = button("Approve once", approve, "primary")
         actions.addWidget(self.approve, 1)
 
-    def present(self, title, message, frame=None, action=None, more=True):
+    def present(self, title, message, frame=None, action=None, more=True, *, automatic=False):
         self.title.setText(title)
         self.message.setText(message)
         self.preview.setVisible(action is not None)
         self.action.setVisible(action is not None)
-        self.approve.setVisible(action is not None)
+        self.approve.setVisible(action is not None and not automatic)
         bounds = QApplication.primaryScreen().availableGeometry()
         left = False
         if action:

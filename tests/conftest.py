@@ -1,6 +1,7 @@
 import os
 
 import pytest
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
 from scubadive.app import Assistant
@@ -14,8 +15,9 @@ def app():
 
 
 @pytest.fixture
-def window(app):
-    panel = Assistant(Provider(""))
+def window(app, tmp_path):
+    settings = QSettings(str(tmp_path / "test.ini"), QSettings.IniFormat)
+    panel = Assistant(Provider(""), settings)
     panel.show()
     app.processEvents()
     yield panel

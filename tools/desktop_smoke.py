@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, Qt, QTimer
+from PySide6.QtCore import QProcess, QSettings, Qt, QTemporaryDir, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
@@ -35,9 +35,10 @@ def target(app):
     return app.exec()
 
 
-def exercise(panel, task, expected):
+def exercise(panel, task, expected, *, automatic=False):
     # A fresh foreground target for each task keeps activation independent of prior input.
     panel.select("control")
+    panel.auto_click.setChecked(automatic)
     panel.edit.setText(task)
     panel.go.click()
     child = QProcess()
@@ -60,20 +61,24 @@ def exercise(panel, task, expected):
             if not (70 <= x / scale <= 430 and 245 <= y / scale <= 340):
                 raise RuntimeError("OCR location is outside the test button")
         if child.canReadLine():
-            raise RuntimeError("Input arrived before approval")
-        QTest.mouseClick(panel.review.approve, Qt.LeftButton)
+            raise RuntimeError("Input arrived before the target preview")
+        if automatic:
+            if panel.review.approve.isVisible():
+                raise RuntimeError("Automatic click prompted for approval")
+        else:
+            QTest.mouseClick(panel.review.approve, Qt.LeftButton)
         for _ in range(80):
             QTest.qWait(50)
             if panel.isVisible():
                 break
         if bytes(child.readAllStandardOutput()).strip() != expected.encode():
             raise RuntimeError(f"Target did not receive {expected}. {panel.notice.text()}")
-        print(f"Verified {expected} in the test window", flush=True)
+        print(f"Verified {expected} in the test window (automatic={automatic})", flush=True)
     finally:
+        panel.cancel()
         if not child.waitForFinished(1200):
             child.kill()
             child.waitForFinished(3000)
-        panel.cancel()
 
 
 def main():
@@ -88,11 +93,15 @@ def main():
 
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
-    panel = Assistant(Provider(""))
+    temp = QTemporaryDir()
+    if not temp.isValid():
+        raise RuntimeError("Cannot isolate desktop test settings")
+    panel = Assistant(Provider(""), QSettings(temp.filePath("test.ini"), QSettings.IniFormat))
     panel.show()
     QTest.qWait(250)
     exercise(panel, "Type Reef", "typed")
     exercise(panel, "Click Snorkeling", "clicked")
+    exercise(panel, "Click Snorkeling", "clicked", automatic=True)
     panel.close()
 
 

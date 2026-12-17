@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scubadive"
-version = "0.1.0"
+version = "0.2.0"
 description = "A voice and screen assistant with step-by-step desktop control"
 readme = "README.md"
 license = "MIT"

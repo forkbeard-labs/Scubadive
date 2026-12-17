@@ -1,8 +1,11 @@
 from unittest.mock import Mock
 
+import pytest
+from PySide6.QtCore import QSettings
 from PySide6.QtGui import QImage
 
-from scubadive.actions import MAX_STEPS, Action
+from scubadive.actions import MAX_STEPS, Action, Problem
+from scubadive.app import Assistant
 from scubadive.desktop import Frame
 from scubadive.provider import Provider
 
@@ -63,7 +66,132 @@ def test_one_approval_one_input(window):
     guard.send.assert_called_once_with(f, step)
 
 
+@pytest.fixture
+def timers(monkeypatch):
+    # Drive delayed steps deterministically, including the generation check in later().
+    queue = []
+    timer = Mock()
+    timer.singleShot.side_effect = lambda ms, fn: queue.append(fn)
+    monkeypatch.setattr("scubadive.app.QTimer", timer)
+    return queue
+
+
+def test_auto_click_is_opt_in_and_remembered(window):
+    assert window.auto_click.isHidden()
+    window.select("control")
+    assert not window.auto_click.isChecked()
+    assert window.go.text() == "Review action"
+    window.auto_click.click()
+    assert window.go.text() == "Start task"
+    window.select("guide")
+    assert window.auto_click.isHidden()
+    settings = QSettings(window.settings.fileName(), QSettings.IniFormat)
+    reopened = Assistant(Provider("", "model"), settings)
+    try:
+        reopened.select("control")
+        assert reopened.auto_click.isChecked()
+        assert reopened.go.text() == "Start task"
+        reopened.auto_click.click()
+        assert reopened.go.text() == "Review action"
+        assert not window.settings.value("control/autoClick", type=bool)
+    finally:
+        reopened.close()
+
+
+def test_click_still_waits_by_default(window, timers):
+    window.select("control")
+    guard = window.guard = Mock()
+    window.propose(frame(), Action("click", "Open", 20, 10))
+    assert window.review.approve.isVisible()
+    assert not timers
+    guard.send.assert_not_called()
+
+
+@pytest.mark.parametrize("kind", ["type", "press", "scroll"])
+def test_auto_click_only_applies_to_clicks(window, timers, kind):
+    window.select("control")
+    window.auto_click.click()
+    guard = window.guard = Mock()
+    step = {
+        "type": Action("type", "Write", text="Reef"),
+        "press": Action("press", "Next", key="tab"),
+        "scroll": Action("scroll", "Read", 20, 10, direction="down"),
+    }[kind]
+    window.propose(frame(), step)
+    assert window.review.approve.isVisible()
+    assert not timers
+    guard.send.assert_not_called()
+
+
+@pytest.mark.parametrize("before_dispatch", [False, True])
+def test_cancel_prevents_scheduled_click(window, timers, before_dispatch):
+    window.select("control")
+    window.auto_click.click()
+    guard = window.guard = Mock()
+    window.propose(frame(), Action("click", "Open", 20, 10))
+    assert window.marker.isVisible()
+    assert not window.review.approve.isVisible()
+    if before_dispatch:
+        timers.pop(0)()  # Marker hidden, waiting for a fresh focus and screen check.
+    window.cancel()
+    window.propose(frame(), Action("press", "Next", key="tab"))
+    timers.pop(0)()
+    assert not timers
+    assert window.review.approve.isVisible()
+    guard.send.assert_not_called()
+
+
+def test_model_auto_clicks_until_a_non_click_step(window, timers):
+    window.provider = Provider("", "model")
+    window.select("control")
+    window.auto_click.click()
+    guard = window.guard = Mock()
+    f = frame()
+    steps = [
+        Action("click", "File", 20, 10),
+        Action("click", "Save as", 24, 45),
+        Action("type", "Write", text="Reef"),
+    ]
+    window.observe = lambda: window.propose(f, steps[len(window.history)])
+    window.observe()
+    while timers:
+        timers.pop(0)()
+    assert [c.args for c in guard.send.call_args_list] == [(f, steps[0]), (f, steps[1])]
+    assert window.pending == (f, steps[2])
+    assert window.review.approve.isVisible()
+
+
+def test_model_auto_clicks_obey_step_limit(window, timers):
+    window.provider = Provider("", "model")
+    window.select("control")
+    window.auto_click.click()
+    guard = window.guard = Mock()
+    window.history = [{}] * (MAX_STEPS - 1)
+    window.observe = Mock()
+    window.propose(frame(), Action("click", "Open", 20, 10))
+    while timers:
+        timers.pop(0)()
+    guard.send.assert_called_once()
+    window.observe.assert_not_called()
+    assert "limit" in window.notice.text()
+
+
+def test_auto_click_stops_on_guard_error(window, timers):
+    window.select("control")
+    window.auto_click.click()
+    guard = window.guard = Mock()
+    guard.send.side_effect = Problem("The target changed.")
+    window.propose(frame(), Action("click", "Open", 20, 10))
+    while timers:
+        timers.pop(0)()
+    guard.send.assert_called_once()
+    assert window.pending is None
+    assert "target changed" in window.notice.text()
+
+
 def test_guide_never_sends(window):
+    window.select("control")
+    window.auto_click.click()
     window.select("guide")
     window.guard = Mock()
     window.propose(frame(), Action("point", "Look here", 30, 30))

@@ -3,10 +3,11 @@
 import sys
 from threading import Thread
 
-from PySide6.QtCore import QRect, QTimer, Signal
+from PySide6.QtCore import QRect, QSettings, QTimer, Signal
 from PySide6.QtGui import QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QHBoxLayout,
     QInputDialog,
     QLineEdit,
@@ -27,9 +28,12 @@ class Assistant(Panel):
     result = Signal(int, object, object)
     takeover = Signal(int)
 
-    def __init__(self, provider):
+    def __init__(self, provider, settings=None):
         super().__init__()
         self.provider = provider
+        self.settings = (
+            settings if settings is not None else QSettings("Forkbeard Labs", "Scubadive")
+        )
         self.generation = 0
         self.guard = self.pending = self.recorder = None
         self.history = []
@@ -94,6 +98,10 @@ class Assistant(Panel):
         self.edit.returnPressed.connect(self.submit)
         self.edit.textChanged.connect(self.edited)
         self.body.addWidget(self.edit)
+        self.auto_click = QCheckBox("Click automatically")
+        self.auto_click.setChecked(self.settings.value("control/autoClick", False, type=bool))
+        self.auto_click.toggled.connect(self.set_auto_click)
+        self.body.addWidget(self.auto_click)
         self.notice = label("", "tag")
         self.body.addWidget(self.notice)
         commands = row(self.body)
@@ -112,6 +120,7 @@ class Assistant(Panel):
         for m, tab in self.tabs.items():
             tab.setChecked(m == mode)
         self.card.setVisible(mode == "practice")
+        self.auto_click.setVisible(mode == "control")
         ai = self.provider.model and mode != "practice"
         if mode == "practice":
             title = "Try a practice task"
@@ -133,11 +142,7 @@ class Assistant(Panel):
             )
         else:
             title = "What should I do?"
-            description = (
-                "Review each step before it runs. Press Esc to take over."
-                if ai
-                else "Use one command at a time. Click by label, type text, press a key or scroll."
-            )
+            description = self.control_description()
             examples = (
                 ("Save this note as Reef", "Find the settings menu")
                 if ai
@@ -168,12 +173,31 @@ class Assistant(Panel):
         self.idle()
         self.edit.setFocus()
 
+    def control_description(self):
+        if self.auto_click.isChecked():
+            return "Clicks run without approval. Typing, key presses and scrolling still ask."
+        if self.provider.model:
+            return "Review each step before it runs. Press Esc to take over."
+        return "Use one command at a time. Click by label, type text, press a key or scroll."
+
+    def set_auto_click(self, enabled):
+        self.settings.setValue("control/autoClick", enabled)
+        self.settings.sync()
+        if self.mode == "control":
+            self.description.setText(self.control_description())
+            self.update_start_label()
+            self.fit()
+
+    def update_start_label(self):
+        if self.mode == "control":
+            self.go.setText("Start task" if self.auto_click.isChecked() else "Review action")
+        else:
+            self.go.setText("Try task" if self.mode == "practice" else "Start guide")
+
     def idle(self):
         self.stop.hide()
         self.notice.hide()
-        self.go.setText(
-            {"practice": "Try task", "guide": "Start guide", "control": "Review action"}[self.mode]
-        )
+        self.update_start_label()
         self.edit.setEnabled(True)
         self.go.setEnabled(True)
         self.mic.setEnabled(True)
@@ -363,13 +387,18 @@ class Assistant(Panel):
     def countdown(self, seconds):
         if seconds:
             self.review.present(
-                f"SCUBADIVE   /   {self.mode.upper()}",
+                self.status_heading(),
                 f"Focus your target on the main display. Capturing in {seconds}…",
             )
             self.later(1000, lambda: self.countdown(seconds - 1))
         else:
             self.review.hide()
             self.later(220, self.observe)
+
+    def status_heading(self):
+        if self.mode == "control" and self.auto_click.isChecked():
+            return "CONTROL   /   AUTOMATIC CLICKS"
+        return f"SCUBADIVE   /   {self.mode.upper()}"
 
     def observe(self):
         token, task, mode = self.generation, self.task, self.mode
@@ -381,7 +410,7 @@ class Assistant(Panel):
         status = "Reading the screen…"
         if self.provider.is_ollama and self.provider.model:
             status = f"Waiting for {self.provider.model}. The first request can take a few minutes."
-        self.review.present(f"SCUBADIVE   /   {mode.upper()}", status)
+        self.review.present(self.status_heading(), status)
         self.set_panel()
 
         def plan():
@@ -410,14 +439,24 @@ class Assistant(Panel):
             return
         self.pending = frame, action
         n = len(self.history) + 1
+        automatic = (
+            self.mode == "control" and action.kind == "click" and self.auto_click.isChecked()
+        )
         heading = f"{self.mode.upper()}    /    STEP {n}"
-        self.review.present(heading, action.message, frame, action, bool(self.provider.model))
+        message = "Clicking automatically. Press Esc to stop." if automatic else action.message
+        self.review.present(
+            heading, message, frame, action, bool(self.provider.model), automatic=automatic
+        )
         self.set_panel()
         if action.x is not None:
             x, y = frame.target(action)
             ratio = QApplication.primaryScreen().devicePixelRatio()
             self.marker.move(round(x / ratio) - 24, round(y / ratio) - 24)
             self.marker.show()
+        if automatic:
+            # Use the same one-shot dispatch and desktop checks as a manual click.
+            step = self.pending
+            self.later(700, lambda: self.approve() if self.pending is step else None)
 
     def approve(self):
         if not self.pending:

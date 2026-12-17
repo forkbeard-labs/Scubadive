@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title description">
   <title id="title">Scubadive</title>
-  <desc id="description">A manta ray swims through sunlit teal water. Voice and screen control for Windows. You approve every action.</desc>
+  <desc id="description">A manta ray swims through sunlit teal water. Voice and screen control for Windows. Review clicks or let them run.</desc>
   <defs>
     <radialGradient id="sea" cx=".82" cy="-.05" r=".89" gradientTransform="matrix(1 0 0 1.56 0 0)">
       <stop stop-color="#baffea"/><stop offset=".15" stop-color="#36cec5"/><stop offset=".4" stop-color="#08738a"/><stop offset=".67" stop-color="#093454"/><stop offset="1" stop-color="#06162b"/>
@@ -82,6 +82,6 @@
   <g font-family="Open Sans, sans-serif" fill="white">
     <text x="78" y="339" style="font-size:100px;font-weight:800;letter-spacing:-5px">Scubadive</text>
     <text x="85" y="411" style="font-size:34px;font-weight:600;letter-spacing:-1px">Voice and screen control for Windows</text>
-    <text x="85" y="466" fill="#76f6d8" style="font-size:31px;font-weight:500;letter-spacing:-.6px">You approve every action.</text>
+    <text x="85" y="466" fill="#76f6d8" style="font-size:31px;font-weight:500;letter-spacing:-.6px">Review clicks or let them run.</text>
   </g>
 </svg>
