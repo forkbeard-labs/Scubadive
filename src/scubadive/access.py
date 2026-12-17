@@ -104,12 +104,16 @@ def read(uia, hwnd, width, height, roots):
     )
     found = uia.ElementFromHandle(hwnd).FindAllBuildCache(DESCENDANTS, condition, cache)
     for i in range(min(found.Length, LIMIT * 4)):
-        element = found.GetElement(i)
-        kind = element.CachedControlType
-        name = " ".join((element.CachedName or "").split())[:80]
-        if kind not in ROLES or not element.CachedIsEnabled or not (name or kind in UNNAMED):
+        try:
+            element = found.GetElement(i)
+            kind = element.CachedControlType
+            name = " ".join((element.CachedName or "").split())[:80]
+            enabled = element.CachedIsEnabled
+            rect = element.CachedBoundingRectangle
+        except Exception:
+            continue  # One provider's failure should not hide the other controls.
+        if kind not in ROLES or not enabled or not (name or kind in UNNAMED):
             continue
-        rect = element.CachedBoundingRectangle
         if rect.right - rect.left < 4 or rect.bottom - rect.top < 4:
             continue
         center = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
@@ -125,7 +129,10 @@ def collect(width, height, hwnd):
     roots = windows(hwnd)
     found = []
     for window in roots:
-        found.extend(read(uia, window, width, height, set(roots)))
+        try:
+            found.extend(read(uia, window, width, height, set(roots)))
+        except Exception as e:
+            failure(e)  # Keep what other windows reported.
     found.sort(key=lambda e: e["role"] == "text")
     return found[:LIMIT]
 
